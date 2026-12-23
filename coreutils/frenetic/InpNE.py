@@ -130,13 +130,34 @@ def writemacro(core, path, nmix, vel, lambda0, beta0,
     
         whichmix = core.NE.regions[imix+1]
         chit = core.NE.MGClibrary.data[iPar][whichmix].get_MGC('chi_tot')[np.newaxis, :]
-        chid = core.NE.MGClibrary.data[iPar][whichmix].get_MGC('chi_del')[np.newaxis, :]
         chip = core.NE.MGClibrary.data[iPar][whichmix].get_MGC('chi_pro')[np.newaxis, :]
-        beta = core.NE.MGClibrary.data[iPar][whichmix].get_MGC('beta')
+        beta = np.asarray(core.NE.MGClibrary.data[iPar][whichmix].get_MGC('beta'))
+        chid = np.asarray(core.NE.MGClibrary.data[iPar][whichmix].get_MGC('chi_del'))
+
+        # Serpent may provide one delayed spectrum shared by all precursor
+        # families (shape ``(nGro,)``), rather than one spectrum per family
+        # (shape ``(nPre, nGro)``).  Use an explicit precursor axis in both
+        # cases so that the delayed contribution can be computed uniformly.
+        if chid.ndim == 1:
+            chid = np.repeat(chid[np.newaxis, :], nPre, axis=0)
+        elif chid.ndim == 2 and chid.shape[0] == 1 and nPre > 1:
+            chid = np.repeat(chid, nPre, axis=0)
+
+        expected_chid_shape = (nPre, core.NE.MGClibrary.n_groups)
+        if chid.shape != expected_chid_shape:
+            raise FreneticNamelistError(
+                f"Invalid chi_del shape for mix {whichmix}: expected "
+                f"{expected_chid_shape}, got {chid.shape}."
+            )
+        if beta.ndim != 1 or beta.size != nPre:
+            raise FreneticNamelistError(
+                f"Invalid beta shape for mix {whichmix}: expected ({nPre},), "
+                f"got {beta.shape}."
+            )
 
         chit = chip*(1-beta.sum())
         for ig in range(chip.shape[1]):
-             chit[0, ig] += np.dot(beta, chid[0, :, ig])
+             chit[0, ig] += np.dot(beta, chid[:, ig])
 
         imixF = 0
         # look for root universe
@@ -169,11 +190,8 @@ def writemacro(core, path, nmix, vel, lambda0, beta0,
             f.write(f'\nzetaT0({imix+1:d},1:{core.NE.nGrp:d}) = 1.0E+0,')
             
         for igro in range(core.NE.MGClibrary.n_groups):
-            if len(chid.shape) > 2:
-                v = chid[imixF, 0, igro]
-            else:
-                v = chid[imixF, igro]
-            f.write(f'\nchiD0({imix+1:d},{igro+1:d},1:{nPre:d}) = {nPre:d}*{ff(v)},')
+            values = ','.join(ff(v) for v in chid[:, igro])
+            f.write(f'\nchiD0({imix+1:d},{igro+1:d},1:{nPre:d}) = {values},')
         f.write('\n')
         imixF = imixF+1
         f.write(f'beta0({imix+1},1:{nPre}) = ')
