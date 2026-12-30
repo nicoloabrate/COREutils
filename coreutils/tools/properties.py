@@ -1,3 +1,5 @@
+"""Liquid-lead thermophysical property correlations."""
+
 import logging
 logger = logging.getLogger(__name__)
 
@@ -13,33 +15,37 @@ class LeadProp():
     """
     @staticmethod
     def density(T):
-        """ Density.
+        """Calculate liquid-lead density.
 
         Parameters
         ----------
-        T : float or list
-            Fluid temperature in [K]
+        T : float or numpy.ndarray
+            Fluid temperature in K.
 
         Returns
         -------
-        density: float
-            Specific heat in [kg/m3]
+        density : float or numpy.ndarray
+            Property value in kg/m3.
         """
         return 11367-1.1944*T
 
     @staticmethod
     def specific_heat(T):
-        """ Specific heat.
+        """Calculate liquid-lead specific heat capacity.
 
         Parameters
         ----------
-        T : float or list
-            Fluid temperature in [K]
+        T : numpy.ndarray
+            Fluid temperature in K.
 
         Returns
         -------
-        conductivity: float
-            Specific heat in [J/kg/K]
+        specific_heat : numpy.ndarray
+            Property value in J/(kg K).
+
+        Notes
+        -----
+        Uses ``max(T)`` for its validity check, so a scalar or plain list is not supported. Temperatures above 1300 K are logged without preventing evaluation.
         """
         A = 1.751E+02
         B = 4.961E-02
@@ -53,17 +59,21 @@ class LeadProp():
     
     @staticmethod
     def conductivity(T):
-        """ Conductivity.
+        """Calculate liquid-lead thermal conductivity.
 
         Parameters
         ----------
-        T : float or list
-            Fluid temperature in [K]
+        T : float
+            Fluid temperature in K.
 
         Returns
         -------
-        conductivity: float
-            Heat conductivity in [W/m/K]
+        conductivity : float
+            Property value in W/(m K).
+
+        Notes
+        -----
+        Temperatures above 1300 K are logged without preventing evaluation.
         """
         A = 9.2E+00
         B = 1.1E-02
@@ -74,17 +84,21 @@ class LeadProp():
 
     @staticmethod
     def viscosity(T):
-        """ Viscosity.
+        """Calculate liquid-lead dynamic viscosity.
 
         Parameters
         ----------
-        T : float or list
-            Fluid temperature in [K]
+        T : float
+            Fluid temperature in K.
 
         Returns
         -------
-        viscosity: float
-            Thermal expansion coefficient in [Pa*s]
+        viscosity : float
+            Property value in Pa s.
+
+        Notes
+        -----
+        Temperatures above 1470 K are logged. The current module does not import ``exp``, so evaluation raises ``NameError`` unless that name is supplied.
         """
         A = 4.550E-04
         B = 1.069E+03
@@ -95,17 +109,17 @@ class LeadProp():
 
     @staticmethod
     def thermal_expansion_coefficient(T):
-        """ -1/density*(d_density/d_temperature)
+        """Calculate the liquid-lead volumetric thermal expansion coefficient.
 
         Parameters
         ----------
-        T : float or list
-            Fluid temperature in [K]
+        T : float or numpy.ndarray
+            Fluid temperature in K.
 
         Returns
         -------
-        thermal_expansion_coefficient: float
-            Thermal expansion coefficient in [1/K]
+        thermal_expansion_coefficient : float or numpy.ndarray
+            Property value in 1/K.
         """
         A = 9.5169E+03
         return 1/(A-T)

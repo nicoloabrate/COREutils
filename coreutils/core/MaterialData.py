@@ -1,3 +1,5 @@
+"""Read, transform and serialize material compositions and multi-group constants."""
+
 import os
 import re
 import json
@@ -108,6 +110,22 @@ N_AV = 6.02214076E23  # Avogadro number [1/mol]
 
 def MGC_reader(reader, file):
 
+    """Dispatch a material-data file to the selected reader.
+
+    Parameters
+    ----------
+    reader : str
+        Reader selector: ``json``, ``serpent``, ``txt``, ``nemtab`` or ``scone``.
+    file : pathlib.Path
+        Input file passed to the selected reader.
+
+    Returns
+    -------
+    dict or list of dict or tuple
+        Reader-specific data: a material mapping for JSON and text, a list of
+        material mappings for Serpent and SCONE, or parameter values, combinations
+        and burnup-indexed constants for NEMTAB.
+    """
     if reader == "json":
         data_in_dict = from_json(file)
 
@@ -136,19 +154,17 @@ def MGC_reader(reader, file):
 
 
 def from_json(path):
-    """
-    Read data from a json file.
+    """Read data from a json file.
 
     Parameters
     ----------
-    path: str
-        Path to json file.
+    path : pathlib.Path
+        JSON filename; its ``name`` attribute supplies the material name.
 
     Returns
     -------
     data_in_dict: dict
         Dictionary containing the data read from the json file.
-
     """
     with open(path) as f:
         data_in_json = json.load(f)
@@ -167,19 +183,17 @@ def from_json(path):
 
 
 def from_scone(path):
-    """
-    Read data from a json file produced by the SCONE Monte Carlo code.
+    """Read data from a json file produced by the SCONE Monte Carlo code.
 
     Parameters
     ----------
-    path: str
-        Path to json file.
+    path : pathlib.Path
+        SCONE JSON output filename.
 
     Returns
     -------
-    data_in_dict: dict
-        Dictionary containing the data read from the json file.
-
+    list of dict
+        Material-data mappings, one per parsed SCONE region.
     """
     with open(path) as f:
         data_in_json = json.load(f)
@@ -394,18 +408,21 @@ def from_txt(fname):
 
 
 def from_nemtab(path):
-    """
-    Read data from json file.
+    """Read parameter-dependent group constants from a NEMTAB ``.XS`` file.
 
     Parameters
     ----------
-    path: str
-        Path to json file.
+    path : pathlib.Path
+        NEMTAB filename, also used to derive the material name.
 
     Returns
     -------
-    data_in_dict: dict
-        Dictionary containing the data read from the .XS file in NEMTAB format.
+    param_values : collections.OrderedDict
+        Parameter names mapped to their sampled values.
+    param_combos : tuple
+        Parameter combinations in file order.
+    gconst : dict
+        Material data indexed by burnup and combination index.
     """
     with open(path) as f:
         flines = f.readlines()
@@ -548,9 +565,8 @@ def from_serpent(filepath):
 
     Returns
     -------
-    res: dict
-        dict of serpentTools parser object whose keys are the fuel and coolant temperatures.
-
+    list of dict
+        Multi-group data mappings, one for each Serpent universe.
     """
     # -- serpentTools settings
     # st.settings.rc['xs.variableGroups'] = ['kinetics', 'xs', 'xs-prod',
@@ -569,13 +585,11 @@ def _serpres_to_dict(serpres):
     ----------
     serpres : dict
         Dictionary of :class:`serpentTools.ResultsReader` objects.
-    data_name : str
-        Name of the material.
 
     Returns
     -------
-    list_data_in_dict: list
-        List of dictionaries containing the data read from the _res file.
+    list of dict
+        Material-data mappings, one for each parsed universe.
     """
     list_data_in_dict = []
     lstapp = list_data_in_dict.append
@@ -658,9 +672,9 @@ def _readserpentdet(self, serpdet, data_name, nE, nEPH):
         Dictionary of :class:`serpentTools.DetectorsReader` objects.
     data_name : str
         Name of the material.
-    nE: int
+    nE : int
         Number of energy groups.
-    nEPH: int
+    nEPH : int
         Number of photon energy groups.
 
     Raises
@@ -717,10 +731,15 @@ def Homogenise(materials, volume, mixname, fixdata, energy_grid, add_missing_MGC
         Dict of ``NEMaterial`` objects to be mixed. The keys are the 
         name of the materials.
     volume : dict
-        Dict containing the volume to mix material objects. The keys are the 
-        name of the materials.
+        Nested ``homog`` and ``heter`` mappings from material names to volumes. Serpent flux weights use their ratio; other origins use ``homog`` volumes.
     mixname : str
         Name of the mixed material.
+    fixdata : bool, optional
+        Repair consistency of the resulting multi-group constants.
+    energy_grid : array_like, optional
+        Energy-group boundaries used to derive missing constants.
+    add_missing_MGC : bool, optional
+        Derive missing multi-group constants from the available data.
 
     Returns
     -------
@@ -845,8 +864,22 @@ def Homogenise(materials, volume, mixname, fixdata, energy_grid, add_missing_MGC
 
 class IsotopicComposition():
 
+    """Store isotope fractions, molar masses and total mass and atomic densities."""
     def __init__(self, name, inpdict):
 
+        """Build atomic and mass fractions from signed composition input.
+
+        Parameters
+        ----------
+        name : str
+            Material name used in validation messages.
+        inpdict : dict
+            Contains ``composition`` and, when needed, ``density``. Positive composition entries denote atomic amounts, negative entries mass amounts. Positive density is in atoms/cm3 and negative density in g/cm3.
+
+        Notes
+        -----
+        Composition entries must have a uniform sign and sum in magnitude to one, 100, or the supplied density. Percentage input is normalized in place.
+        """
         if isinstance(inpdict, dict):
 
             mass_fraction = {}
@@ -980,6 +1013,26 @@ class IsotopicComposition():
 
     def to_serpent(self, name, temperatures=None, rgb=None, mass_dens=True, absolute=False):
 
+        """Return a Serpent material card for the first requested temperature.
+
+        Parameters
+        ----------
+        name : str
+            Material name prefix used in the card.
+        temperatures : float or list of float, optional
+            Temperatures in K; defaults to 300 K. Only the first card is returned.
+        rgb : str or list of tuple, optional
+            Color name or one RGB triplet per temperature. The current validation rejects ``None`` despite the default.
+        mass_dens : bool, optional
+            Use negative mass density and mass fractions when true; atomic quantities otherwise.
+        absolute : bool, optional
+            Write absolute isotope densities instead of fractions.
+
+        Returns
+        -------
+        str
+            Material header and isotope entries separated by newlines.
+        """
         if temperatures is None:
             temperatures = [300]
         elif isinstance(temperatures, (int, float)):
@@ -1028,6 +1081,18 @@ class IsotopicComposition():
 
     @staticmethod
     def _temp_ACE_suffix(T):
+        """Choose the clamped ACE temperature suffix used in Serpent cards.
+
+        Parameters
+        ----------
+        T : float
+            Temperature in K.
+
+        Returns
+        -------
+        str
+            Suffix from ``03c`` to ``21c``, using 300 K bins.
+        """
         t = int(T)
         idx = t // 300
         if idx < 1:
@@ -1038,16 +1103,56 @@ class IsotopicComposition():
 
     @staticmethod
     def massdens_2_atomdens(mass_dens, MW):
+        """Convert mass density to atomic number density.
+
+        Parameters
+        ----------
+        mass_dens : float
+            Mass density in g/cm3.
+        MW : float
+            Molar mass in g/mol.
+
+        Returns
+        -------
+        float
+            Atomic number density in atoms/cm3.
+        """
         return mass_dens * N_AV / MW
 
     @staticmethod
     def atomdens_2_massdens(atom_dens, MW):
+        """Convert atomic number density to mass density.
+
+        Parameters
+        ----------
+        atom_dens : float
+            Atomic number density in atoms/cm3.
+        MW : float
+            Molar mass in g/mol.
+
+        Returns
+        -------
+        float
+            Mass density in g/cm3.
+        """
         return atom_dens * MW / N_AV
 
     @staticmethod
     def parse_isotope_id(id_in):
 
         # Z*1000+A format
+        """Resolve an isotope identifier to an element symbol and mass number.
+
+        Parameters
+        ----------
+        id_in : str or int or float
+            Numeric ``1000*Z + A`` identifier or a symbol with mass number, such as ``U-235`` or ``U235``.
+
+        Returns
+        -------
+        tuple of (str, int)
+            Capitalized element symbol and mass number.
+        """
         if isinstance(id_in, str) and id_in.isdigit():
             id_in = int(id_in)
 
@@ -1070,46 +1175,27 @@ class IsotopicComposition():
 
 
 class NEMaterial():
-    """Create material regions with multi-group constants.
+    """Represent material regions with multi-group constants.
 
     Parameters
     ----------
-    data_name: str
-        Universe name.
-    energy_grid: iterable
-        Energy group structure containing nE+1 group boundaries where nE is the
-        number of energy groups.
-    datapath: str, optional
-        Path to the file containing the data, by default ``None``. If ``None``,
-        data are taken from the local database.
-    energy_grid_name : str, optional
-        Name of the energy group structure, by default ``None``.
-    h5file: object
-        h5 group from .h5 files.
-    reader: str``
-        Type or reader. It can be ``'serpent'``, ``'json'`` or ``'txt'``.
-    serpres: :class:`serpentTools.ResultsReader`
-        Object created parsing the _res.m Serpent file with ``serpentTools``
-    basename : bool or str
-        if not ``False``, base name is used to compose the filenames, which 
-        needs to be in the form <basename>_Tf_XXX_Tc_XXX. 
-    temp: tuple
-        if ``basename`` is not None, directories in the form 
-        "Tf_{}_Tc_{}" are searched  and "Tf_{}_Tc_{}" suffix 
-        is attached to the file name
-    fixdata: bool, optional
-        Flag to check and ensure data consistency, by default ``True``.
-    init: bool, optional
-        Flag to initialise the object as empty, by default ``False``
+    data_in_dict : dict, optional
+        Material attributes and group constants, normally supplied by a reader. Required unless ``init=True``.
+    energy_grid : array_like, optional
+        Energy-group boundaries used when deriving missing constants.
+    add_missing_MGC : bool, optional
+        Derive missing group constants; defaults to true.
+    fixdata : bool, optional
+        Repair consistency of the group constants; defaults to true.
+    init : bool, optional
+        Return an empty instance without assigning or validating any attributes.
+    use_nxn : bool, optional
+        Use neutron-production scattering data for multiplicative reactions.
+    P1consistent : bool, optional
+        Use the first scattering moment to derive consistent transport data.
 
     Attributes
     ----------
-    nE: int
-        Number of energy groups.
-    energy_grid_name: str
-        Name of the energy grid.
-    energy_grid: list
-        List of energy group boundaries.
     data_name: str
         Name of the material.
     NPF: int
@@ -1117,43 +1203,47 @@ class NEMaterial():
     L: int
         Scattering anisotropy order
     Sigma_tot: np.array
-        1D array of length ``nE`` with the total cross section in cm^-1.
+        1D array of length ``G`` with the total cross section in cm^-1.
     Sigma_abs: np.array
-        1D array of length ``nE`` with the absorption cross section in cm^-1.
+        1D array of length ``G`` with the absorption cross section in cm^-1.
     Sigma_capt: np.array
-        1D array of length ``nE`` with the capture cross section in cm^-1.
+        1D array of length ``G`` with the capture cross section in cm^-1.
     Sigma_fiss: np.array
-        1D array of length ``nE`` with the fission cross section in cm^-1.
+        1D array of length ``G`` with the fission cross section in cm^-1.
     Sigma_rem: np.array
-        1D array of length ``nE`` with the removal cross section in cm^-1.
+        1D array of length ``G`` with the removal cross section in cm^-1.
     Sigma_transp: np.array
-        1D array of length ``nE`` with the transport cross section in cm^-1.
-    NuSf: np.array
-        1D array of length ``nE`` with the fission production cross section in cm^-1.
+        1D array of length ``G`` with the transport cross section in cm^-1.
+    nuSigma_fiss: np.array
+        1D array of length ``G`` with the fission production cross section in cm^-1.
     Diffcoef: np.array
-        1D array of length ``nE`` with the diffusion coefficient in cm.
+        1D array of length ``G`` with the diffusion coefficient in cm.
     Difflength: np.array
-        1D array of length ``nE`` with the diffusion length in cm.
+        1D array of length ``G`` with the diffusion length in cm.
     S0: np.array
-        2D array of size ``(nE, nE)`` with the scattering matrix cross section in cm^-1.
+        2D array of size ``(G, G)`` with the scattering matrix cross section in cm^-1.
     chi_tot: np.array
-        1D array of size ``nE`` with the total fission emission spectrum.
+        1D array of size ``G`` with the total fission emission spectrum.
     chi_pro: np.array
-        1D array of size ``nE`` with the prompt fission emission spectrum.
+        1D array of size ``G`` with the prompt fission emission spectrum.
     chi_del: np.array
-        1D array of size ``nE`` with the delayed fission emission spectrum.
+        2D array of shape ``(NPF, G)`` with the delayed fission emission spectrum.
     nu_fiss: np.array
-        1D array of size ``nE`` with the number of neutrons emitted by fission.
+        1D array of size ``G`` with the number of neutrons emitted by fission.
     inv_vel: np.array
-        1D array of size ``nE`` with the inverse of the neutron velocity in s/cm.
+        1D array of size ``G`` with the inverse of the neutron velocity in s/cm.
     lambda: np.array
         1D array of size ``NPF`` with the decay constants of the precursors.
     beta: np.array
-        1D array of size ``NPF`` with the delayed neutron fracitons.
+        1D array of size ``NPF`` with the delayed neutron fractions.
     flux: np.array
-        1D array of size ``nE`` with the flux energy spectrum in arbitrary units.
+        1D array of size ``G`` with the flux energy spectrum in arbitrary units.
 
-    
+    Notes
+    -----
+    Here G denotes the number of neutron energy groups. Attributes depend on
+    the supplied dictionary and the enabled completion and repair options.
+    Energy-grid metadata are only present if supplied in the input dictionary.
     """
 
     def __init__(self, data_in_dict=None, energy_grid=None, add_missing_MGC=True,
@@ -1170,6 +1260,25 @@ class NEMaterial():
         #     else:
         #         msg = f"h5file must be dict or str, not {type(h5file)}"
         #         raise TypeError(msg)
+        """Initialize material constants from a dictionary or create an empty instance.
+
+        Parameters
+        ----------
+        data_in_dict : dict, optional
+            Material attributes and group constants, normally supplied by a reader. Required unless ``init=True``.
+        energy_grid : array_like, optional
+            Energy-group boundaries used when deriving missing constants.
+        add_missing_MGC : bool, optional
+            Derive missing group constants; defaults to true.
+        fixdata : bool, optional
+            Repair consistency of the group constants; defaults to true.
+        init : bool, optional
+            Return an empty instance without assigning or validating any attributes.
+        use_nxn : bool, optional
+            Use neutron-production scattering data for multiplicative reactions.
+        P1consistent : bool, optional
+            Use the first scattering moment to derive consistent transport data.
+        """
         if init:
             return
         else:
@@ -1251,9 +1360,9 @@ class NEMaterial():
 
         Returns
         -------
-        vals : numpy.ndarray
-            1-D ``numpy.ndarray`` with G/NPF (groups) rows.
-
+        numpy.ndarray or scalar
+            Full data array or the selected entry. ``pos1`` and ``pos2`` are zero-based
+            indices; scattering data are indexed as ``[pos1, pos2]``.
         """
         if pos1 is None and pos2 is None:
             try:
@@ -1295,6 +1404,8 @@ class NEMaterial():
             Figure name with its extension, by default ``None``
         normalise : bool, optional
             Normalisation flag, by default ``True``
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
 
         Raises
         ------
@@ -1361,17 +1472,12 @@ class NEMaterial():
         howmuch : list or float
             Magnitude of the perturbation. If list, its length must be equal to
             ``nE``, and the perturbation is applied to each group. If it is a float,
-            the perturbation is applied to the material density. 
+            the perturbation is applied to the material density.
         depgro : int, optional
             Departure energy group, by default ``False``. This argument is needed to perturb
             the scattering cross section.
-        fixdata: bool, optional
+        fixdata : bool, optional
             Flag to check and ensure data consistency, by default ``True``.
-
-        Returns
-        -------
-        None.
-
         """
         if what == 'density':
             densdata = ['Sigma_capt', 'Sigma_fiss', *list(map(lambda z: "S"+str(z), range(self.L))),
@@ -1440,17 +1546,7 @@ class NEMaterial():
             self.repair_MGC()
 
     def repair_MGC(self):
-        """Ensure data consistency.
-
-        Parameters
-        ----------
-        ``None``.
-
-        Returns
-        -------
-        ``None``.
-
-        """
+        """Ensure data consistency."""
         datadic = self.__dict__
         datavail = copy(list(datadic.keys()))
 
@@ -1554,16 +1650,12 @@ class NEMaterial():
                         self.chi_del[p, :] /= self.chi_del[p, :].sum()
 
     def add_missing_MGC(self, energy_grid=None):
-        """Add missing group constants.
+        """Derive missing multi-group constants in place.
 
         Parameters
         ----------
-        ``None``.
-
-        Returns
-        -------
-        ``None``.
-
+        energy_grid : array_like, optional
+            Energy-group boundaries used to derive missing constants.
         """
         # TODO if not existing, compute the flux assuming an infinite medium
         datadic = self.__dict__
@@ -1842,13 +1934,8 @@ class NEMaterial():
 
         Parameters
         ----------
-        fname: str, optional
-            Filename, by default ``None``.
-
-        Returns
-        -------
-        None.
-
+        fname : str or pathlib.Path, optional
+            Output JSON filename. The current implementation requires an explicit filename; the default ``None`` is not resolved automatically.
         """
         if fname is None:
             f'{self.data_name}_{self.energy_grid_name}.json'
@@ -1871,21 +1958,20 @@ class NEMaterial():
         ----------
         fewgrp_grid : iterable
             Few-group structure to perform the collapsing.
-        spectrum: array, optional
+        multigrp_grid : numpy.ndarray
+            Original fine-group boundaries, with the same endpoints as ``fewgrp_grid``.
+        spectrum : array, optional
             Spectrum to perform the energy collapsing, by default ``None``. If ``None``,
             the ``flux`` attribute is used as a weighting spectrum.
-        energy_grid_name: str, optional
-            Name of the energy grid, by default ``None``.
+        fixdata : bool, optional
+            Repair group constants after collapsing.
+        add_missing_MGC : bool, optional
+            Derive missing constants on the collapsed energy grid.
 
         Raises
         ------
         OSError
             Collapsing failed: weighting flux missing in {}.
-
-        Returns
-        -------
-        None.
-
         """
         if spectrum is not None:
             flux = spectrum
@@ -2026,36 +2112,51 @@ class NEMaterial():
             self.repair_MGC()
 
     def isfiss(self):
-        """Assess whether the material is fissile"""
+        """Return whether any fission cross section and neutron yield are positive.
+
+        Returns
+        -------
+        bool
+            Whether the material has positive maxima for ``Sigma_fiss`` and ``nu_fiss``.
+        """
         return self.Sigma_fiss.max() > 0 and self.nu_fiss.max() > 0
 
 
 class HTHexData():
-    """Assign TH material data to the reactor core.
+    """Store heat-transfer assembly membership and correlation names.
 
     Parameters
     ----------
-    which: list
-        List of assemblies assigned to the current type.
-    inpdict: dict
-
+    which : list of int
+        Assemblies assigned to this type.
+    inpdict : dict
+        Contains htc_corr, frict_corr and chan_coupling_corr, case-insensitively.
 
     Attributes
     ----------
-    iHA: list
-        List of assemblies assigned to the current type.
-    frictMult: float
-        Friction factor multiplier
-    htcMult: float
-        Heat Transfer Coefficient multiplier
-    htcCorr: str
-        Heat Transfer Coefficient correlation
-    frictCorr: str
-        Friction factors correlations
-    chanCouplCorr: str
-        Correlation for coupling channels
+    iHA : list of int
+        Assemblies assigned to this type.
+    frictMult : float
+        Friction-factor multiplier, initialized to one.
+    htcMult : float
+        Heat-transfer-coefficient multiplier, initialized to one.
+    htcCorr : str
+        Heat-transfer correlation name.
+    frictCorr : str
+        Friction correlation name.
+    chanCouplCorr : str
+        Channel-coupling correlation name.
     """
     def __init__(self, which, inpdict):
+        """Assign assembly membership and thermal-hydraulic correlation names.
+
+        Parameters
+        ----------
+        which : list of int
+            Assembly numbers belonging to this thermal-hydraulic type.
+        inpdict : dict
+            Case-insensitive mapping containing ``htc_corr``, ``frict_corr`` and ``chan_coupling_corr``.
+        """
         inpdict = lowcasedict(inpdict)
         # assign assemblies to type 
         self.iHA = which
@@ -2068,12 +2169,15 @@ class HTHexData():
 
 
 class IsotopicCompositionError(Exception):
+    """Error raised by IsotopicComposition operations."""
     pass
 
 
 class NEMaterialError(Exception):
+    """Error raised by NEMaterial operations."""
     pass
 
 
 class THDataError(Exception):
+    """Error raised by THData operations."""
     pass

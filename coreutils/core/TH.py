@@ -1,3 +1,5 @@
+"""Thermal-hydraulic configurations, boundary histories and prescribed power."""
+
 import os
 import re
 import sys
@@ -20,34 +22,47 @@ logger = logging.getLogger(__name__)
 n_digits_max = 14
 
 class TH:
-    """
-    Define TH core configurations.
+    """Store thermal-hydraulic maps, boundary conditions and prescribed power.
 
     Attributes
     ----------
-    labels : dict
-        Dictionary with regions names and strings for plot labelling.
-    assemblytypes : dict
-        Ordered dictionary with names of assembly NE types.
-    AxialConfig : obj
-        Axial regions defined for NE purposes.
-    data : obj
-        NE data (multi-group constants) for each region defined in input.
-        Neutronics configurations according to time.
-    time : list
-        Neutronics time instants when configuration changes.
-
-    Methods
-    -------
-        from_dict:
-        replaceSA: 
-            Replace full assemblies.
-        perturbBC:
-            Spatially perturb cooling zone boundary conditions.
-
+    BCassemblytypes : MyDict
+        Boundary-condition type identifiers mapped to names.
+    HTassemblytypes : MyDict
+        Heat-transfer type identifiers mapped to names.
+    BCconfig : dict
+        Boundary-condition maps indexed by time.
+    HTconfig : dict
+        Heat-transfer maps indexed by time.
+    BCtime : list of float
+        Boundary-condition configuration times in seconds.
+    HTtime : list of float
+        Heat-transfer configuration times in seconds.
+    BCs : dict
+        Mass-flow-rate, inlet-temperature and outlet-pressure histories. Values
+        are arrays with axes (time, FRENETIC assembly).
+    HTdata : dict
+        Heat-transfer correlations and assembly membership by type name.
+    Power : dict or None
+        Optional prescribed channel or three-dimensional power in W.
+    zcoord : numpy.ndarray
+        Axial cell centers in m, when mesh input is supplied.
+    axstep : numpy.ndarray
+        Axial cell widths in m, when mesh input is supplied.
     """
     def __init__(self, THargs=None, CI=None, inpdict=None):
 
+        """Build thermal-hydraulic data or restore serialized attributes.
+
+        Parameters
+        ----------
+        THargs : dict, optional
+            Parsed thermal-hydraulics input used when ``inpdict`` is not supplied.
+        CI : Core
+            Parent core providing common input and geometry.
+        inpdict : dict, optional
+            Serialized attributes used to restore the object instead of building it from input.
+        """
         if inpdict is None:
             self._init(THargs, CI)
         else:
@@ -55,6 +70,15 @@ class TH:
 
     def _init(self, THargs, CI):
         # parse inp args
+        """Build thermal-hydraulic maps, mesh, boundary conditions and prescribed power.
+
+        Parameters
+        ----------
+        THargs : dict
+            Parsed thermal-hydraulics input used when ``inpdict`` is not supplied.
+        CI : Core
+            Parent core providing common input and geometry.
+        """
         dim = CI.dim  # it could be useful in the future for 1D and 2D cases
         BCassemblynames = THargs['bcnames']
         BCconfig = THargs['bcconfig']
@@ -180,6 +204,13 @@ class TH:
             self.setPower(CI, THargs["power"])
 
     def from_dict(self, inpdict):
+        """Restore thermal-hydraulic attributes from a dictionary.
+
+        Parameters
+        ----------
+        inpdict : dict
+            Serialized thermal-hydraulic attributes.
+        """
         mydicts = ["assemblytypes", "assemblylabel"]
         for k, v in inpdict.items():
             if k in mydicts:
@@ -188,20 +219,20 @@ class TH:
                 setattr(self, k, v)
 
     def replaceSA(self, core, repl, time, configtype="BC", isfren=False):
-        """
-        Replace full assemblies.
+        """Replace full assemblies.
 
         Parameters
         ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
         repl : dict
             Dictionary with SA name as key and list of SAs to be replaced as value
+        time : float
+            Configuration time in seconds.
+        configtype : str, optional
+            Configuration family, ``BC`` or ``HT``; defaults to ``BC``.
         isfren : bool, optional
             Flag for FRENETIC numeration, by default ``False``.
-
-        Returns
-        -------
-        ``None``
-
         """
         if configtype == "BC":
             asstypes = self.BCassemblytypes.reverse()
@@ -246,11 +277,18 @@ class TH:
             config[float(time)] = newcore
 
     def setPower(self, core, inp):
-        """
-        Define channel-wise or 3D TH power profiles.
+        """Validate prescribed power and store its canonical representation in ``Power``.
 
-        Internal values are stored in W. Conversion to FRENETIC linear power
-        input is performed only when writing the TH files.
+        Parameters
+        ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
+        inp : dict
+            Power input with ``mode`` equal to ``channels``, ``shape`` or ``shape_time``.
+
+        Notes
+        -----
+        Internal powers are in W. Conversion to linear power in W/m occurs when writing FRENETIC files.
         """
         try:
             power = power_obj(**inp)
@@ -270,6 +308,18 @@ class TH:
 
     @staticmethod
     def _canonical_power_mode(mode):
+        """Normalize a power-mode name and map ``shape_time`` to ``variable_shape``.
+
+        Parameters
+        ----------
+        mode : str
+            Case-insensitive power-mode name; hyphens are replaced with underscores.
+
+        Returns
+        -------
+        str
+            Normalized mode name.
+        """
         mode = mode.casefold().replace("-", "_")
         if mode in ["shape_time"]:
             return "variable_shape"
@@ -277,6 +327,20 @@ class TH:
 
     @staticmethod
     def _read_numeric_table(filepath, drop_count_header=True):
+        """Read a rectangular numeric table with comments and Fortran exponents.
+
+        Parameters
+        ----------
+        filepath : str or pathlib.Path
+            Input table filename; expanded and resolved before reading.
+        drop_count_header : bool, optional
+            Drop a leading single-value row if it equals the number of remaining rows.
+
+        Returns
+        -------
+        numpy.ndarray
+            Two-dimensional floating-point table. Blank lines and ``#`` comments are ignored.
+        """
         filepath = Path(filepath).expanduser().resolve()
         rows = []
         try:
@@ -306,12 +370,46 @@ class TH:
 
     @staticmethod
     def _check_increasing_time(times, what):
+        """Raise ``THError`` if consecutive times are not strictly increasing.
+
+        Parameters
+        ----------
+        times : array_like
+            Time values to check.
+        what : str
+            Input source name included in error messages.
+        """
         if len(times) > 1 and np.any(np.diff(times) <= 0):
             raise THError(f"Time values in {what} should be strictly increasing!")
 
     @staticmethod
     def _parse_power_func(func):
+        """Parse one or more sampled power profiles.
+
+        Parameters
+        ----------
+        func : dict or list
+            Profile entries keyed by ``step`` or ``linear``, each containing nonnegative ``time`` and ``value``; nested lists represent multiple profiles.
+
+        Returns
+        -------
+        list of tuple
+            Pairs of one-dimensional time and power arrays. Shape keywords are validated
+            but not retained in the returned samples.
+        """
         def parse_profile(profile):
+            """Validate one profile and return its time and power samples.
+
+            Parameters
+            ----------
+            profile : dict or list of dict
+                ``step``/``linear`` entries containing ``time`` and ``value``.
+
+            Returns
+            -------
+            tuple of numpy.ndarray
+                Time values and powers on a strictly increasing time grid.
+            """
             if isinstance(profile, dict):
                 profile = [profile]
             if not isinstance(profile, list) or len(profile) == 0:
@@ -348,6 +446,18 @@ class TH:
         raise THError("Power func should be a profile or a list of profiles!")
 
     def _load_power_profile(self, filepath):
+        """Load a two-column time/power profile with strictly increasing times.
+
+        Parameters
+        ----------
+        filepath : str or pathlib.Path
+            Numeric table filename.
+
+        Returns
+        -------
+        tuple of numpy.ndarray
+            Time samples in seconds and powers in W.
+        """
         table = self._read_numeric_table(filepath)
         if table.shape[1] != 2:
             raise THError(f"Power profile file {filepath} should have two columns: time and value!")
@@ -357,6 +467,20 @@ class TH:
         return times, values
 
     def _group_power_profiles(self, power, n_groups):
+        """Build group profiles on a common time grid.
+
+        Parameters
+        ----------
+        power : power_obj
+            Validated functions or filenames; a single profile is shared by all groups.
+        n_groups : int
+            Number of assembly groups.
+
+        Returns
+        -------
+        list of tuple
+            One time/power array pair per assembly group.
+        """
         if power.func is not None:
             profiles = self._parse_power_func(power.func)
         elif isinstance(power.filepath, list):
@@ -383,6 +507,20 @@ class TH:
         return profiles
 
     def _build_channel_power(self, core, power):
+        """Build prescribed powers per assembly.
+
+        Parameters
+        ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
+        power : power_obj
+            Validated prescribed-power input.
+
+        Returns
+        -------
+        dict
+            Mode ``channels``, heating type -1, times and ``(nTime, nAss)`` powers in W.
+        """
         n_ass = core.nAss
         if power.which is None:
             table = self._read_numeric_table(power.filepath)
@@ -413,6 +551,13 @@ class TH:
                }
 
     def _power_axial_nodes(self):
+        """Return the number of thermal-hydraulic axial cells.
+
+        Returns
+        -------
+        int
+            Length of ``axstep``, falling back to ``nVol``.
+        """
         if hasattr(self, "axstep"):
             return len(self.axstep)
         if hasattr(self, "nVol"):
@@ -420,6 +565,21 @@ class TH:
         raise THError("Power shape modes require TH nelems and zmesh!")
 
     def _build_shape_power(self, core, power):
+        """Build a fixed spatial shape with a total-power history.
+
+        Parameters
+        ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
+        power : power_obj
+            Validated prescribed-power input.
+
+        Returns
+        -------
+        dict
+            Mode ``shape``, heating type 1, times, total-power amplitude in W and
+            unnormalized ``(nZ, nAss)`` nonnegative shape factors.
+        """
         n_ass = core.nAss
         n_z = self._power_axial_nodes()
         shape_path = power.shape_factor if power.shape_factor is not None else power.shape_factors
@@ -451,6 +611,21 @@ class TH:
                }
 
     def _build_variable_shape_power(self, core, power):
+        """Load time-dependent powers for every axial cell and assembly.
+
+        Parameters
+        ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
+        power : power_obj
+            Validated prescribed-power input.
+
+        Returns
+        -------
+        dict
+            Mode ``variable_shape``, heating type 2, times and ``(nTime, nZ, nAss)``
+            powers in W.
+        """
         n_ass = core.nAss
         n_z = self._power_axial_nodes()
         table = self._read_numeric_table(power.filepath)
@@ -488,22 +663,22 @@ class TH:
                }
 
     def perturbBCs(self, core, pert, time, isfren=False):
-        """
-        Spatially perturb cooling zone boundary conditions.
+        """Append multiplicative boundary-condition perturbations to stored histories.
 
         Parameters
         ----------
-        newtype : list
-            List of new/existing types of assemblies.
-        asslst : list
-            List of assemblies to be replaced.
+        core : Core
+            Core object providing geometry and assembly numbering.
+        pert : dict
+            Entries for massflowrate, temperature or pressure, each with ``which`` FRENETIC assembly groups and ``step``/``linear`` functions.
+        time : float
+            Configuration time in seconds.
         isfren : bool, optional
-            Flag for FRENETIC numeration, by default ``False``.
+            Compatibility argument; currently unused. ``which`` is always treated as one-based FRENETIC numbering.
 
-        Returns
-        -------
-        ``None``
-
+        Notes
+        -----
+        Updates ``BCs`` in place. ``filepath`` input is validated but raises ``THError`` because loading it is not implemented.
         """
         try:
             pert =  perturbBCs_obj(**pert)
@@ -585,9 +760,14 @@ def meshTH1d(zmin, zmax, nvol, nvolref=None,
 
     Returns
     -------
-    centers : np.array
-        Centers of each axial cell
-    
+    zcoord : numpy.ndarray
+        Cell centers measured from zero, in the same length unit as the inputs.
+    axstep : numpy.ndarray
+        Width of each cell, in the same length unit as the inputs.
+
+    Notes
+    -----
+    The mesh origin is zero: ``zmin`` contributes to the total length but is not added to the returned centers. Refined coordinates use this same origin.
     """
     refinement = True if nvolref is not None else False
 
@@ -631,4 +811,5 @@ def meshTH1d(zmin, zmax, nvol, nvolref=None,
     return zcoord, axstep
 
 class THError(Exception):
+    """Error raised by TH operations."""
     pass

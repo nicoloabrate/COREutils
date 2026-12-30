@@ -1,3 +1,5 @@
+"""Read and plot versioned FRENETIC thermal-hydraulics output."""
+
 import os
 import re
 import json
@@ -32,50 +34,46 @@ logging.basicConfig(filename="coreutils_read.log",
 logger = logging.getLogger(__name__)
 
 class THoutput:
-    """
-    Class to read TH profiles computed by FRENETIC.
+    """Read and plot thermal-hydraulic output for a FRENETIC case.
 
     Parameters
     ----------
-    path: str
-        Path to the FRENETIC case.
+    path : str or pathlib.Path
+        Case directory containing core.h5 and the TH output directory.
 
     Attributes
     ----------
-    casepath: str
-        Path to the FRENETIC case.
-    THpath: str
-        Path to the TH directory in the FRENETIC case.
-    core: :class:`coreutils.core.Core`
-        Object representing the core of the FRENETIC simulation.
-    mapHAType: dict
-        Dict mapping the types of the various assemblies. The keys are
-        the HA types, while the values are lists containing the numbers
-        of the HA according to FRENETIC numeration.
-    inout: list
-        List of ``str`` with the names of the In-Out quantities.
-    maximum: list
-        List of ``str`` with the names of the Maximum quantities.
-    distributions: list
-        List of ``str`` with the names of the Distributions (e.g., the coolant
-        temperature).
-    aliases: dict
-        Dict mapping possible aliases of the quantities in ``inlet_outlet``
-        and ``maximum``.
-    inout_measure: dict
-        Dict mapping the unit of measure of the In-Out quantities.
-    maximum_measure: dict
-        Dict mapping the unit of measure of the Maximum quantities.
-    distributions_measure: dict
-        Dict mapping the unit of measure of the Distributions.
-    distrout_descr: dict
-        Dict with the descriptions of the Distributions.
-    inout_descr: dict
-        Dict with the descriptions of the In-Out quantities.
-    maximum_descr: dict
-        Dict with the descriptions of the Maximum quantities.
+    casepath : str or pathlib.Path
+        Case path as supplied by the caller.
+    THpath : str
+        Thermal-hydraulics output directory.
+    core : Core
+        Restored core model.
+    mapHAType : dict
+        Heat-transfer type identifiers mapped to one-based FRENETIC assembly lists.
+    version : str
+        Detected output format version.
+    MapVersion : dict
+        Dataset layout and metadata for that version.
+    HDF5_path : list of str
+        Dataset paths generated for version 2.0 output.
+    dupl : list of str
+        Repeated dataset names requiring qualified paths in version 2.0 output.
+
+    Notes
+    -----
+    Version 1.0 uses legacy attributes and a metadata initializer that are not
+    fully initialized by the current constructor. Version 2.0 is the completed
+    reader path; text output is unsupported.
     """
     def __init__(self, path):
+        """Load the core and output-version metadata for a FRENETIC case.
+
+        Parameters
+        ----------
+        path : str or pathlib.Path
+            Case directory containing ``core.h5`` and the ``TH`` output directory.
+        """
         self.casepath = path
         self.THpath = os.path.join(path, 'TH')
         # looking for core file
@@ -133,24 +131,32 @@ class THoutput:
             pass
 
     def get(self, what, t=None, z=None, hex=None, metadata=False, unit=None):
-        """
-        Get profile from output.
+        """Get profile from output.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in m; nearest available nodes are selected, or all nodes when omitted.
+        hex : integer or iterable, optional
             Number of assembly, by default None.
-        t: float or iterable, optional
-            Time instant(s), by default None.
-        z: float or iterable, optional
-            Axial coordinate(s), by default None.
+        metadata : bool, optional
+            Return descriptive metadata together with the profile when true.
+        unit : str, optional
+            Target unit for supported conversions; omitted to keep the stored unit.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        profile : numpy.ndarray or scalar
+            Requested data with dimensions determined by the dataset and selections.
+            When ``metadata=True``, returns ``(profile, description, unit, colormap)``.
+
+        Notes
+        -----
+        Text output (version 0.0) is not supported. Unit conversion is applied after selecting the profile.
         """
         if unit is not None and not metadata:
             profile, _, _, _ = self.get(what, t=t, z=z, hex=hex, metadata=True, unit=unit)
@@ -184,24 +190,25 @@ class THoutput:
             return profile
 
     def get_v1(self, which, hex=None, t=None, z=None, metadata=False):
-        """
-        Get profile from output.
+        """Get profile from output.
 
         Parameters
         ----------
-        which: string
+        which : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        hex : integer or iterable, optional
             Number of assembly, by default ``None``.
-        t: float or iterable, optional
-            Time instant(s), by default ``None``.
-        z: float or iterable, optional
-            Axial coordinate(s), by default ``None``.
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in m; nearest available nodes are selected, or all nodes when omitted.
+        metadata : bool, optional
+            Compatibility flag; currently ignored by this legacy reader.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        numpy.ndarray
+            Requested profile. This legacy reader currently ignores ``metadata``.
         """
         if hasattr(self.core, "FreneticNamelist"):
             isSym = self.core.FreneticNamelist["PRELIMINARY"]["isSym"]
@@ -387,24 +394,26 @@ class THoutput:
         return profile[:]
 
     def get_v2(self, what, hex=None, t=None, z=None, metadata=False):
-        """
-        Get profile from output.
+        """Get profile from output.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        hex : integer or iterable, optional
             Number of assembly, by default ``None``.
-        t: float or iterable, optional
-            Time instant(s), by default ``None``.
-        z: float or iterable, optional
-            Axial coordinate(s), by default ``None``.
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in m; nearest available nodes are selected, or all nodes when omitted.
+        metadata : bool, optional
+            Return descriptive metadata together with the profile when true.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        profile : numpy.ndarray or scalar
+            Requested data with dimensions determined by the dataset and selections.
+            When ``metadata=True``, returns ``(profile, description, unit, colormap)``.
         """
         # check alias or derived quantities
         if what in self.MapVersion["alias"].keys():
@@ -588,21 +597,42 @@ class THoutput:
                xlims=None, ylims=None, ylabel=None, geometry=None,
                style='sty1D.mplstyle',
                legend=True, **kwargs):
-        """
-        Plot integral param. or distribution against time.
+        """Plot selected output profiles against time.
 
         Parameters
         ----------
         what : string
             Profile name according to FRENETIC namelist.
-        zt : ndarray, optional
-            Axial or time grid, by default None.
-        figname : TYPE, optional
-            Name assigned to the figure for saving, by default None.
-
-        Returns
-        -------
-        None.
+        hex : int or list of int, optional
+            One-based FRENETIC assembly numbers; omitted to select all assemblies.
+        z : float or list of float, optional
+            Axial coordinate in m; the nearest node is selected.
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw on; uses the current axes when omitted.
+        abscissas : array_like, optional
+            User-supplied horizontal coordinates for the profiles.
+        leglabels : list of str, optional
+            Legend labels for the selected profiles.
+        figname : str, optional
+            Output figure filename; no figure is saved when omitted.
+        xlabel : str, optional
+            Label for the horizontal axis.
+        label : bool, optional
+            Whether to annotate plotted assemblies or profiles.
+        xlims : tuple of float, optional
+            Lower and upper limits of the horizontal axis.
+        ylims : tuple of float, optional
+            Lower and upper limits of the vertical axis.
+        ylabel : str, optional
+            Label for the vertical axis.
+        geometry : bool, optional
+            Whether to mark material interfaces on axial profiles.
+        style : str, optional
+            Matplotlib style sheet name or path.
+        legend : bool, optional
+            Whether to display a legend.
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
         """
         if style == 'sty1D.mplstyle':
             pwd = Path(__file__).parent.parent
@@ -778,51 +808,59 @@ class THoutput:
                   usetex=False, fill=True, axes=None, cmap=None,
                   thresh=None, cbarLabel=True, xlabel=None, ylabel=None,
                   log=None, title=True, scale=1, fmt="%.2f", **kwargs):
-        """Plot FRENETIC output on the x-y plane.
+        """Plot an output field or supplied assembly values on a radial map.
 
         Parameters
         ----------
-        what : string
-            Field to be plotted.
-        z : float, optional
-            Axial coordinate, by default 0
-        t : float, optional
-            Time instant, by default 0
+        what : str or numpy.ndarray or dict
+            Output variable or radial array. Raw arrays require ``uom`` and ``descr``; dictionary comparison is an experimental path.
+        z : float or list of float, optional
+            Axial coordinate in m; the nearest node is selected.
+        t : float or list of float, optional
+            Output time in seconds; the nearest sample is selected.
         label : bool, optional
             plot label, by default ``False``
         figname : string, optional
             Name of the figure to be saved, with its extension, by default ``None``
         hex : list, optional
             List of assemblies to be plotted, by default ``None``
+        vmin : float, optional
+            Lower limit of the color scale.
+        vmax : float, optional
+            Upper limit of the color scale.
+        unit : str, optional
+            Target unit for supported conversions; omitted to keep the stored unit.
+        uom : str, optional
+            Override the unit text shown in the plot label.
+        descr : str, optional
+            Override the variable description shown in plot labels.
         usetex : bool, optional
-            Boolean for LaTeX string formatting, by default ``False``
+            Compatibility argument; label rendering follows the global Matplotlib configuration.
         fill : bool, optional
-            Bool to fill the patch with colours, by default ``True``
+            Compatibility argument; the current wrapper always passes ``fill=False``.
         axes : `matplotlib.axes.Axes`, optional
             Ax on which to plot the data, by default `None`. If not provided,
             a new figure is created.
         cmap : str, optional
-            Name of the color map, by default 'Spectral_r'
+            Matplotlib colormap; defaults to the variable metadata colormap.
         thresh : float, optional
-            Avoid plot data below this threshold, by default ``None``
-        cbarLabel : bool, optional
-            Boolean for the label of the colorbar, by default ``True``
+            Lower threshold for values included in the radial plot.
+        cbarLabel : bool or str, optional
+            Use the variable description and unit when true, or supply custom colorbar text.
         xlabel : string, optional
             Label of the x-axis, by default ``None``
         ylabel : string, optional
             Label of the y-axis, by default ``None``
         log : bool, optional
-            Boolean for a log scale, by default ``None``
-        title : bool, optional
-            Boolean for the plot title, by default ``True``
-        scale : int, optional
-            Scaling parameter for the plot, by default 1
+            Use logarithmic axes, forwarded as ``loglog`` to the radial plotting helper.
+        title : bool or str, optional
+            Use a generated coordinate/time title when true, or supply title text.
+        scale : float, optional
+            Geometry scaling factor.
         fmt : str, optional
-            String format, by default "%.2f"
-
-        Raises
-        ------
-        ``None``
+            Format string for assembly annotations.
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
         """
         # check data type
         if isinstance(what, dict):  # comparison with FRENETIC and other vals.
@@ -922,10 +960,12 @@ class THoutput:
 
         Parameters
         ----------
-        t : int or list
-            Time instant(s).
-        z : int or list
-            Axial coordinate(s).
+        t : float or list of float or None
+            Requested times in seconds; ``None`` selects all.
+        z : float or list of float or None
+            Requested axial coordinates in m; ``None`` selects all.
+        times : array_like, optional
+            Available output times used to select the nearest time samples.
 
         Returns
         -------
@@ -983,19 +1023,19 @@ class THoutput:
 
     @staticmethod
     def __wopen(h5name, ans=None):
-        """
-        Open the hdf5 file "h5name.hdf5" in "append" mode.
+        """Open the hdf5 file "h5name.hdf5" in "append" mode.
 
         Parameters
         ----------
         h5name : string
             File name
+        ans : str, optional
+            Existing-file decision (``create`` or ``overwrite``); prompts interactively if omitted.
 
         Returns
         -------
         fh5 : object
             h5py object
-
         """
         if os.path.isfile(h5name):
             print("File exists. Overwriting?")
@@ -1023,24 +1063,22 @@ class THoutput:
 
     @staticmethod
     def __checkname(fname):
-        """
-        Check extension of filename and add if it is missed.
+        """Check extension of filename and add if it is missed.
 
         Parameters
         ----------
         fname : string
             Input filename (optional extension).
 
-        Raises
-        ------
-        OSError
-            -File extension is wrong. Only HDF5 can be parsed
-
         Returns
         -------
         fname : string
             Filename and proper extension.
 
+        Raises
+        ------
+        OSError
+            -File extension is wrong. Only HDF5 can be parsed
         """
         lst = fname.split(".")
 
@@ -1057,6 +1095,24 @@ class THoutput:
 
     @staticmethod
     def myh5open(THpath, fname="output_TH.h5"):
+        """Open FRENETIC HDF5 output read-only, with legacy and autosave fallbacks.
+
+        Parameters
+        ----------
+        THpath : str or pathlib.Path
+            Directory containing the TH output files.
+        fname : str, optional
+            Requested filename; defaults to ``output_TH.h5``.
+
+        Returns
+        -------
+        h5py.File
+            Open file handle. The caller must close it.
+
+        Notes
+        -----
+        For the default filename, ``output.h5`` is tried if needed. If the requested file is absent, ``output_TH_asv.h5`` is tried.
+        """
         try:
             h5path = os.path.join(THpath, fname)
             # back compatibility with v1 of FRENETIC 
@@ -1084,6 +1140,24 @@ class THoutput:
 
     @staticmethod
     def get_output_version(THpath, MapOutput):
+        """Detect the output version from the HDF5 file attribute.
+
+        Parameters
+        ----------
+        THpath : str or pathlib.Path
+            FRENETIC TH output directory.
+        MapOutput : dict
+            Version map used by the legacy text-detection branch.
+
+        Returns
+        -------
+        str
+            Stored version string, or ``1.0`` when the attribute is absent.
+
+        Notes
+        -----
+        The code contains a legacy text fallback; its availability depends on the errors raised while opening HDF5 output.
+        """
         try:
             h5f = THoutput.myh5open(THpath)
             # check version attribute
@@ -1116,6 +1190,20 @@ class THoutput:
 
     @staticmethod
     def get_duplicate_dset_names(mylst, keys=None):
+        """Find repeated dataset names while updating a list of previously seen names.
+
+        Parameters
+        ----------
+        mylst : list of str
+            Dataset names to inspect.
+        keys : list of str, optional
+            Previously seen names; updated in place if supplied.
+
+        Returns
+        -------
+        list of str
+            Dataset names encountered more than once.
+        """
         dupl = []
         if keys is None:
             keys = []
@@ -1130,6 +1218,22 @@ class THoutput:
 
     @staticmethod
     def is_h5path_valid(h5f, group, version):
+        """Check that a named child exists in an open HDF5 handle.
+
+        Parameters
+        ----------
+        h5f : h5py.File or h5py.Group
+            Open handle whose name prefixes the child path.
+        group : str
+            Relative group or dataset path.
+        version : str
+            Output version included in error messages.
+
+        Returns
+        -------
+        bool
+            ``True`` if the path exists; missing paths raise ``THOutputError``.
+        """
         path = "/".join([h5f.name, group])
         if path in h5f:
             return True
@@ -1138,6 +1242,18 @@ class THoutput:
 
     @staticmethod
     def build_HDF5_path(out_tree):
+        """Flatten an output metadata tree into slash-separated dataset paths.
+
+        Parameters
+        ----------
+        out_tree : dict
+            Nested dictionaries and lists of dataset names.
+
+        Returns
+        -------
+        list of str
+            Paths derived from the tree.
+        """
         HDF5_path = []
         # key = "distributions"
         for key, val in out_tree.items():
@@ -1173,4 +1289,5 @@ class THoutput:
 
 
 class THOutputError(Exception):
+    """Error raised by THOutput operations."""
     pass

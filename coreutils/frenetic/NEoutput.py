@@ -1,3 +1,5 @@
+"""Read and plot versioned FRENETIC neutronics output."""
+
 import os
 import re
 import json
@@ -35,16 +37,12 @@ class NEoutput:
     Class to read NE profiles computed by FRENETIC.
     """
     def __init__(self, path):
-        """
-        Initialise the class.
+        """Load the core and output-version metadata for a FRENETIC case.
 
         Parameters
         ----------
-        None.
-
-        Returns
-        -------
-        None.
+        path : str or pathlib.Path
+            Case directory containing ``core.h5`` and the ``NE`` output directory.
         """
         self.casepath = Path(path)
         self.NEpath = self.casepath.joinpath('NE')
@@ -117,6 +115,22 @@ class NEoutput:
 
     @staticmethod
     def _get_mgc_attr(mgc, *names, default=None):
+        """Return the first available library attribute or mapping key.
+
+        Parameters
+        ----------
+        mgc : object or dict
+            Material-library object or serialized mapping.
+        default : object, optional
+            Value returned if no name is found.
+        *names : str
+            Candidate names searched in order.
+
+        Returns
+        -------
+        object
+            First matching value or ``default``.
+        """
         if isinstance(mgc, dict):
             for name in names:
                 if name in mgc:
@@ -129,6 +143,13 @@ class NEoutput:
         return default
 
     def _get_ne_n_groups(self):
+        """Return the neutron group count from the library or legacy core.
+
+        Returns
+        -------
+        int
+            Neutron energy-group count.
+        """
         if hasattr(self.core.NE, "MGClibrary"):
             return self._get_mgc_attr(self.core.NE.MGClibrary, "n_groups", "_n_groups")
 
@@ -136,31 +157,36 @@ class NEoutput:
 
     def get(self, what, t=None, z=None, hex=None, pre=None,
             gro=None, metadata=False, unit=None):
-        """
-        Get profile from output.
+        """Get profile from output.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in cm; nearest available nodes are selected, or all nodes when omitted.
+        hex : integer or iterable, optional
             Number of assembly, by default None.
-        t: float or iterable, optional
-            Time instant(s), by default None.
-        z: float or iterable, optional
-            Axial coordinate(s), by default None.
-        pre: integer or iterable, optional
+        pre : integer or iterable, optional
             Precursor families, by default None.
-        gro: integer or iterable, optional
+        gro : integer or iterable, optional
             Neutron (or photon) energy group(s), by default None.
-        particles: string, optional
-            The particle species analysed. It can be either "neutrons"
-            or "photons".
+        metadata : bool, optional
+            Return descriptive metadata together with the profile when true.
+        unit : str, optional
+            Target unit for supported conversions; omitted to keep the stored unit.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        profile : numpy.ndarray or scalar
+            Requested data with dimensions determined by the dataset and selections.
+            When ``metadata=True``, returns ``(profile, description, unit, colormap)``.
+
+        Notes
+        -----
+        The text-output branch (version 0.0) does not initialize a colormap, so metadata requests through this dispatcher currently fail; ``get_txt`` returns three metadata entries directly.
         """
         if unit is not None and not metadata:
             profile, _, _, _ = self.get(what, t=t, z=z, hex=hex, pre=pre,
@@ -214,18 +240,18 @@ class NEoutput:
             return profile
 
     def get_xs(self, what, reg, gro=None, temp=(673,673)):
-        """
-        Get profile from output.
+        """Read an input cross-section dataset from ``NE_data.h5``.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        gro: integer or iterable, optional
-            Neutron energy group(s), by default `None`.
-        temp: tuple
-            Tuple with fuel and coolant temperature featuring
-            the data to be parsed, by default `None`.
+        reg : str or int
+            Material-region name or integer identifier.
+        gro : int or iterable, optional
+            Compatibility argument; the complete dataset is returned without group slicing.
+        temp : tuple of int, optional
+            Fuel and coolant temperatures in K; defaults to ``(673, 673)``.
 
         Returns
         -------
@@ -260,28 +286,31 @@ class NEoutput:
 
     def get_txt(self, what, t=None, z=None, hex=None, pre=None,
             gro=None, metadata=False, particles="neutrons"):
-        """
-        Get profile from txt formatted output.
+        """Get profile from txt formatted output.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in cm; nearest available nodes are selected, or all nodes when omitted.
+        hex : integer or iterable, optional
             Number of assembly, by default None.
-        t: float or iterable, optional
-            Time instant(s), by default None.
-        z: float or iterable, optional
-            Axial coordinate(s), by default None.
-        pre: integer or iterable, optional
+        pre : integer or iterable, optional
             Precursor families, by default None.
-        gro: integer or iterable, optional
+        gro : integer or iterable, optional
             Neutron/photon energy group(s), by default None.
+        metadata : bool, optional
+            Return descriptive metadata together with the profile when true.
+        particles : str, optional
+            Particle species, either ``'neutrons'`` or ``'photons'``.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        numpy.ndarray or tuple
+            Requested profile, or ``(profile, description, unit)`` when ``metadata=True``.
         """
         tot = False
         if what in self.MapVersion["alias"].keys():
@@ -441,32 +470,32 @@ class NEoutput:
 
     def get_v1(self, what, t=None, z=None, hex=None, pre=None,
                 gro=None, metadata=False, particles="neutrons"):
-        """
-        Get profile from output.
+        """Get profile from output.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in cm; nearest available nodes are selected, or all nodes when omitted.
+        hex : integer or iterable, optional
             Number of assembly, by default None.
-        t: float or iterable, optional
-            Time instant(s), by default None.
-        z: float or iterable, optional
-            Axial coordinate(s), by default None.
-        pre: integer or iterable, optional
+        pre : integer or iterable, optional
             Precursor families, by default None.
-        gro: integer or iterable, optional
+        gro : integer or iterable, optional
             Neutron energy group(s), by default None.
-        grp: integer or iterable, optional
-            Photon energy group(s), by default None.
-        prp: integer or iterable, optional
-            Photon precursor family, by default None.
+        metadata : bool, optional
+            Return descriptive metadata together with the profile when true.
+        particles : str, optional
+            Particle species, either ``'neutrons'`` or ``'photons'``.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        profile : numpy.ndarray or scalar
+            Requested data with dimensions determined by the dataset and selections.
+            When ``metadata=True``, returns ``(profile, description, unit, colormap)``.
         """
         tot = False
         if what in self.MapVersion["alias"].keys():
@@ -643,31 +672,30 @@ class NEoutput:
 
     def get_v2(self, what, t=None, z=None, hex=None, pre=None,
                 gro=None, metadata=False):
-        """
-        Get profile from output.
+        """Get profile from output.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in cm; nearest available nodes are selected, or all nodes when omitted.
+        hex : integer or iterable, optional
             Number of assembly, by default None.
-        t: float or iterable, optional
-            Time instant(s), by default None.
-        z: float or iterable, optional
-            Axial coordinate(s), by default None.
-        pre: integer or iterable, optional
+        pre : integer or iterable, optional
             Precursor families, by default None.
-        gro: integer or iterable, optional
+        gro : integer or iterable, optional
             Neutron energy group(s), by default None.
-        particles: string, optional
-            The particle species analysed. It can be either "neutrons"
-            or "photons".
+        metadata : bool, optional
+            Return descriptive metadata together with the profile when true.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        profile : numpy.ndarray or scalar
+            Requested data with dimensions determined by the dataset and selections.
+            When ``metadata=True``, returns ``(profile, description, unit, colormap)``.
         """
         # check alias or derived quantities
         if what in self.MapVersion["alias"].keys():
@@ -887,31 +915,30 @@ class NEoutput:
 
     def get_derived(self, what, t=None, z=None, hex=None, pre=None,
                 gro=None, metadata=False):
-        """
-        Get profile from output.
+        """Get profile from output.
 
         Parameters
         ----------
-        what: string
+        what : string
             Name of the variable to be parsed
-        hex: integer or iterable, optional
+        t : float or list of float, optional
+            Times in seconds; nearest available samples are selected, or all samples when omitted.
+        z : float or list of float, optional
+            Axial coordinates in cm; nearest available nodes are selected, or all nodes when omitted.
+        hex : integer or iterable, optional
             Number of assembly, by default None.
-        t: float or iterable, optional
-            Time instant(s), by default None.
-        z: float or iterable, optional
-            Axial coordinate(s), by default None.
-        pre: integer or iterable, optional
+        pre : integer or iterable, optional
             Precursor families, by default None.
-        gro: integer or iterable, optional
+        gro : integer or iterable, optional
             Neutron energy group(s), by default None.
-        particles: string, optional
-            The particle species analysed. It can be either "neutrons"
-            or "photons".
+        metadata : bool, optional
+            Return descriptive metadata together with the profile when true.
 
         Returns
         -------
-        profile: array
-            Output profile requested.
+        profile : numpy.ndarray or scalar
+            Requested data with dimensions determined by the dataset and selections.
+            When ``metadata=True``, returns ``(profile, description, unit, colormap)``.
         """
         tot = False
         if what == "tot_n_precursors":
@@ -1010,16 +1037,36 @@ class NEoutput:
     def eplot(self, eflx=None, t=None, z=None, hex=None, ax=None,
               pre=False, title=None, figname=None, egrid=False,
               lethargynorm=True, logx=True, logy=True, **kwargs, ):
-        """
-        Plot solution along energy for a certain portion of the phase space.
+        """Plot an explicitly supplied group spectrum against energy.
 
         Parameters
         ----------
-
-        Returns
-        -------
-        None.
-
+        eflx : array_like, optional
+            One value per neutron energy group; required because automatic spatial integration is not implemented.
+        t : object, optional
+            Compatibility argument; currently unused.
+        z : object, optional
+            Compatibility argument; currently unused.
+        hex : object, optional
+            Compatibility argument; currently unused.
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw on; uses the current axes when omitted.
+        pre : bool, optional
+            Compatibility argument; currently unused.
+        title : str, optional
+            Figure title.
+        figname : str, optional
+            Output figure filename; no figure is saved when omitted.
+        egrid : bool, optional
+            Draw a vertical line at every energy boundary.
+        lethargynorm : bool, optional
+            Divide the spectrum by each group lethargy width.
+        logx : bool, optional
+            Use a logarithmic energy axis.
+        logy : bool, optional
+            Use a logarithmic spectrum axis.
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
         """
         if logx and logy:
             loglog = True
@@ -1062,21 +1109,52 @@ class NEoutput:
                abscissas=None, z=None, hex=None, leglabels=None, figname=None, xlabel=None,
                xlims=None, ylims=None, ylabel=None, geometry=None, txtfmt=False,
                style='sty1D.mplstyle', legend=True, **kwargs):
-        """
-        Plot time/axial profile of integral param. or distribution in hex.
+        """Plot selected output against time or axial coordinate.
 
         Parameters
         ----------
         what : string
             Profile name according to FRENETIC namelist.
-        zt : ndarray, optional
-            Axial or time grid, by default None.
-        figname : TYPE, optional
-            Name assigned to the figure for saving, by default None.
-
-        Returns
-        -------
-        None.
+        gro : int or list of int, optional
+            One-based neutron energy-group numbers; omitted to select all groups.
+        t : bool or float, optional
+            A truthy value selects time plotting and is reset to ``None`` internally.
+        grp : int or list of int, optional
+            Compatibility argument for photon groups; currently unused.
+        pre : int or list of int, optional
+            One-based neutron precursor-family numbers; omitted to select all families.
+        prp : int or list of int, optional
+            Compatibility argument for photon precursor families; currently unused.
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw on; uses the current axes when omitted.
+        abscissas : array_like, optional
+            User-supplied horizontal coordinates for the profiles.
+        z : float or list of float, optional
+            Axial coordinate in cm; the nearest node is selected.
+        hex : int or list of int, optional
+            One-based FRENETIC assembly numbers; omitted to select all assemblies.
+        leglabels : list of str, optional
+            Legend labels for the selected profiles.
+        figname : str, optional
+            Output figure filename; no figure is saved when omitted.
+        xlabel : str, optional
+            Label for the horizontal axis.
+        xlims : tuple of float, optional
+            Lower and upper limits of the horizontal axis.
+        ylims : tuple of float, optional
+            Lower and upper limits of the vertical axis.
+        ylabel : str, optional
+            Label for the vertical axis.
+        geometry : bool, optional
+            Whether to mark material interfaces on axial profiles.
+        txtfmt : bool, optional
+            Use the legacy text-output time-grid path.
+        style : str, optional
+            Matplotlib style sheet name or path.
+        legend : bool, optional
+            Whether to display a legend.
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
         """
         if style == 'sty1D.mplstyle':
             pwd = Path(__file__).parent.parent
@@ -1298,21 +1376,48 @@ class NEoutput:
                xlims=None, ylims=None, ylabel=None, geometry=None,
                style='sty1D.mplstyle', norm=False, t_config=True, 
                legend=True, **kwargs):
-        """
-        Plot integral param. or distribution against time.
+        """Plot selected output profiles against time.
 
         Parameters
         ----------
         what : string
             Profile name according to FRENETIC namelist.
-        zt : ndarray, optional
-            Axial or time grid, by default None.
-        figname : TYPE, optional
-            Name assigned to the figure for saving, by default None.
-
-        Returns
-        -------
-        None.
+        gro : int or list of int, optional
+            One-based neutron energy-group numbers; omitted to select all groups.
+        pre : int or list of int, optional
+            One-based neutron precursor-family numbers; omitted to select all families.
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw on; uses the current axes when omitted.
+        abscissas : array_like, optional
+            User-supplied horizontal coordinates for the profiles.
+        z : float or list of float, optional
+            Axial coordinate in cm; the nearest node is selected.
+        hex : int or list of int, optional
+            One-based FRENETIC assembly numbers; omitted to select all assemblies.
+        leglabels : list of str, optional
+            Legend labels for the selected profiles.
+        figname : str, optional
+            Output figure filename; no figure is saved when omitted.
+        xlabel : str, optional
+            Label for the horizontal axis.
+        xlims : tuple of float, optional
+            Lower and upper limits of the horizontal axis.
+        ylims : tuple of float, optional
+            Lower and upper limits of the vertical axis.
+        ylabel : str, optional
+            Label for the vertical axis.
+        geometry : bool, optional
+            Whether to mark material interfaces on axial profiles.
+        style : str, optional
+            Matplotlib style sheet name or path.
+        norm : bool, optional
+            Normalize the time coordinate by the initial effective neutron lifetime.
+        t_config : bool, optional
+            Mark core configuration times on the plot.
+        legend : bool, optional
+            Whether to display a legend.
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
         """
         if style == 'sty1D.mplstyle':
             pwd = Path(__file__).parent.parent
@@ -1495,21 +1600,52 @@ class NEoutput:
                xlims=None, ylims=None, ylabel=None, geometry=None,
                style='sty1D.mplstyle', norm=False,
                legend=True, **kwargs):
-        """
-        Plot integral param. or distribution against axis.
+        """Plot selected output against axial coordinate.
 
         Parameters
         ----------
         what : string
             Profile name according to FRENETIC namelist.
-        zt : ndarray, optional
-            Axial or time grid, by default None.
-        figname : TYPE, optional
-            Name assigned to the figure for saving, by default None.
-
-        Returns
-        -------
-        None.
+        t : float or list of float, optional
+            Output time in seconds; the nearest sample is selected.
+        gro : int or list of int, optional
+            One-based neutron energy-group numbers; omitted to select all groups.
+        pre : int or list of int, optional
+            One-based neutron precursor-family numbers; omitted to select all families.
+        grp : int or list of int, optional
+            Compatibility argument for photon groups; currently unused.
+        prp : int or list of int, optional
+            Compatibility argument for photon precursor families; currently unused.
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw on; uses the current axes when omitted.
+        label : bool, optional
+            Whether to annotate plotted assemblies or profiles.
+        abscissas : array_like, optional
+            User-supplied horizontal coordinates for the profiles.
+        hex : int or list of int, optional
+            One-based FRENETIC assembly numbers; omitted to select all assemblies.
+        leglabels : list of str, optional
+            Legend labels for the selected profiles.
+        figname : str, optional
+            Output figure filename; no figure is saved when omitted.
+        xlabel : str, optional
+            Label for the horizontal axis.
+        xlims : tuple of float, optional
+            Lower and upper limits of the horizontal axis.
+        ylims : tuple of float, optional
+            Lower and upper limits of the vertical axis.
+        ylabel : str, optional
+            Label for the vertical axis.
+        geometry : bool, optional
+            Whether to mark material interfaces on axial profiles.
+        style : str, optional
+            Matplotlib style sheet name or path.
+        norm : bool, optional
+            Normalize the axial coordinate by its maximum.
+        legend : bool, optional
+            Whether to display a legend.
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
         """
         if style == 'sty1D.mplstyle':
             pwd = Path(__file__).parent.parent
@@ -1605,63 +1741,64 @@ class NEoutput:
                   thresh=None, cbarLabel=True, uom=None, descr=None,
                   xlabel=None, ylabel=None,
                   log=None, title=True, scale=1, fmt="%.2f", **kwargs):
-        """
-        Plot FRENETIC output on the x-y plane.
+        """Plot an output field or supplied assembly values on a radial map.
 
         Parameters
         ----------
-        label : TYPE, optional
-            DESCRIPTION, by default False.
-        figname : TYPE, optional
-            DESCRIPTION, by default None.
-        fren : TYPE, optional
-            DESCRIPTION, by default False.
-        what : TYPE, optional
-            DESCRIPTION, by default None.
-        what : TYPE, optional
-            DESCRIPTION, by default None.
-        usetex : TYPE, optional
-            DESCRIPTION, by default False.
-        fill : TYPE, optional
-            DESCRIPTION, by default True.
-        axes : TYPE, optional
-            DESCRIPTION, by default None.
-        cmap : TYPE, optional
-            DESCRIPTION, by default 'Spectral_r'.
-        thresh : TYPE, optional
-            DESCRIPTION, by default None.
-        cbarLabel : TYPE, optional
-            DESCRIPTION, by default None.
-        xlabel : TYPE, optional
-            DESCRIPTION, by default None.
-        ylabel : TYPE, optional
-            DESCRIPTION, by default None.
-        loglog : TYPE, optional
-            DESCRIPTION, by default None.
-        logx : TYPE, optional
-            DESCRIPTION, by default None.
-        logy : TYPE, optional
-            DESCRIPTION, by default None.
-        title : TYPE, optional
-            DESCRIPTION, by default None.
-        scale : TYPE, optional
-            DESCRIPTION, by default 1.
-        fmt : TYPE, optional
-            DESCRIPTION, by default "%.2f".
-        **kwargs : TYPE
-            DESCRIPTION.
-
-        Raises
-        ------
-        IndexError
-            DESCRIPTION.
-        TypeError
-            DESCRIPTION.
-
-        Returns
-        -------
-        None.
-
+        what : str or numpy.ndarray or dict
+            Output variable or radial array. Raw arrays require ``uom`` and ``descr``; dictionary comparison is an experimental path.
+        z : float or list of float, optional
+            Axial coordinate in cm; the nearest node is selected.
+        t : float or list of float, optional
+            Output time in seconds; the nearest sample is selected.
+        pre : int or list of int, optional
+            One-based neutron precursor-family numbers; omitted to select all families.
+        gro : int or list of int, optional
+            One-based neutron energy-group numbers; omitted to select all groups.
+        grp : int, optional
+            Compatibility argument; currently unused.
+        hex : int or list of int, optional
+            One-based FRENETIC assembly numbers; omitted to select all assemblies.
+        label : bool, optional
+            Whether to annotate plotted assemblies or profiles.
+        figname : str, optional
+            Output figure filename; no figure is saved when omitted.
+        vmin : float, optional
+            Lower limit of the color scale.
+        vmax : float, optional
+            Upper limit of the color scale.
+        unit : str, optional
+            Target unit for supported conversions; omitted to keep the stored unit.
+        usetex : bool, optional
+            Compatibility argument; label rendering follows the global Matplotlib configuration.
+        fill : bool, optional
+            Compatibility argument; the current wrapper always passes ``fill=False``.
+        axes : matplotlib.axes.Axes, optional
+            Axes to draw on; creates axes when omitted.
+        cmap : str, optional
+            Matplotlib colormap; defaults to the variable metadata colormap.
+        thresh : float, optional
+            Lower threshold for values included in the radial plot.
+        cbarLabel : bool or str, optional
+            Use the variable description and unit when true, or supply custom colorbar text.
+        uom : str, optional
+            Override the unit text shown in the plot label.
+        descr : str, optional
+            Override the variable description shown in plot labels.
+        xlabel : str, optional
+            Label for the horizontal axis.
+        ylabel : str, optional
+            Label for the vertical axis.
+        log : bool, optional
+            Use logarithmic axes, forwarded as ``loglog`` to the radial plotting helper.
+        title : bool or str, optional
+            Use a generated coordinate/time title when true, or supply title text.
+        scale : float, optional
+            Geometry scaling factor.
+        fmt : str, optional
+            Format string for assembly annotations.
+        **kwargs : dict
+            Additional keyword arguments forwarded to the plotting routine.
         """
         if hasattr(self.core, "FreneticNamelist"):
             isSym = self.core.FreneticNamelist["PRELIMINARY"]["isSym"]
@@ -1766,6 +1903,13 @@ class NEoutput:
 
     def whereMaxSpectralRadius(self, plot=True):
 
+        """Print assembly type, axial location and group for maximum spectral-norm warnings.
+
+        Parameters
+        ----------
+        plot : bool, optional
+            Compatibility argument; currently unused. Reads ``nodal.wrn`` and prints matches.
+        """
         nElz = len(self.core.NE.AxialConfig.AxNodes) if self.core.dim != 2 else 1
         isSym = self.core.FreneticNamelist["PRELIMINARY"]["isSym"]
         nhex = int((self.core.nAss-1)/6*isSym)+1 if isSym else self.core.nAss
@@ -1796,7 +1940,13 @@ class NEoutput:
             Number of energy groups for neutrons.
         pre : int or list
             Number of precursors for neutrons.
-        particles: string, optional
+        t : float or list of float or None
+            Requested times in seconds; ``None`` selects all.
+        z : float or list of float or None
+            Requested axial coordinates in cm; ``None`` selects all.
+        times : array_like, optional
+            Available output times used to select the nearest time samples.
+        particles : string, optional
             The particle species analysed. It can be either "neutrons"
             or "photons".
 
@@ -1865,6 +2015,11 @@ class NEoutput:
             Indeces of precursors for neutrons.
         prp : list
             Indeces of precursors for photons.
+        t : list of int
+            Time indices in the full array.
+        z : list of int
+            Axial indices in the full array.
+
         Returns
         -------
         list
@@ -1949,6 +2104,17 @@ class NEoutput:
 
     def plot_iter_hist(self, ax=None, figname=None, style='sty1D.mplstyle'):
 
+        """Plot flux, current and eigenvalue iteration errors on a logarithmic axis.
+
+        Parameters
+        ----------
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw on; uses the current axes when omitted.
+        figname : str, optional
+            Compatibility argument; currently unused.
+        style : str, optional
+            Compatibility argument; currently unused.
+        """
         n_iter, err_flx, err_curr, err_eig = self.get_iter_hist()  # check if iterhist.out exists
         # plot against axial coordinate
         ax = plt.gca() if ax is None else ax
@@ -1964,6 +2130,13 @@ class NEoutput:
 
     def get_iter_hist(self):
 
+        """Read the four columns of ``iterhist.out``.
+
+        Returns
+        -------
+        tuple of numpy.ndarray
+            Iteration number and errors on flux, current and eigenvalue.
+        """
         if self.NEpath.joinpath("iterhist.out").exists():
             n_iter, err_flx, err_curr, err_eig = np.loadtxt(self.NEpath.joinpath("iterhist.out"), comments='#', unpack=True)
         else:
@@ -1975,6 +2148,26 @@ class NEoutput:
     @staticmethod
     def _fill_deprec_vers_metadata(MapVersion, npre, n_groups, nprp, ngrp):
             # fill group and precursors entries
+            """Expand precursor-dependent names in the output metadata mapping in place.
+
+            Parameters
+            ----------
+            MapVersion : dict
+                Version-specific metadata mapping to update.
+            npre : int
+                Number of neutron precursor families.
+            n_groups : int
+                Neutron group count; currently unused by ``fill_intpar_dict``.
+            nprp : int
+                Number of photon precursor families.
+            ngrp : int
+                Photon group count, retained for compatibility; currently unused.
+
+            Returns
+            -------
+            dict or None
+                Updated mapping. Returns ``None`` if an expected placeholder is absent.
+            """
             try:
                 # --- family-wise beta_eff
                 lst = MapVersion['data']['integralParameters']['intpar']
@@ -2084,6 +2277,26 @@ class NEoutput:
 
             # fill group and precursors entries
             # --- amplitude
+            """Expand precursor-dependent names in the output metadata mapping in place.
+
+            Parameters
+            ----------
+            MapVersion : dict
+                Version-specific metadata mapping to update.
+            npre : int
+                Number of neutron precursor families.
+            n_groups : int
+                Neutron group count; currently unused by ``fill_intpar_dict``.
+            nprp : int
+                Number of photon precursor families.
+            ngrp : int
+                Photon group count, retained for compatibility; currently unused.
+
+            Returns
+            -------
+            dict
+                Updated mapping.
+            """
             lst = MapVersion['amplitude']
 
             idx =  lst["neutrons"].index("c_eff_*")
@@ -2154,19 +2367,19 @@ class NEoutput:
 
     @staticmethod
     def __wopen(h5name, ans=None):
-        """
-        Open the hdf5 file "h5name.hdf5" in "append" mode.
+        """Open the hdf5 file "h5name.hdf5" in "append" mode.
 
         Parameters
         ----------
         h5name : string
             File name
+        ans : str, optional
+            Existing-file decision (``create`` or ``overwrite``); prompts interactively if omitted.
 
         Returns
         -------
         h5f : object
             h5py object
-
         """
         if os.path.isfile(h5name):
             print("File exists. Overwriting?")
@@ -2194,24 +2407,22 @@ class NEoutput:
 
     @staticmethod
     def __checkname(fname):
-        """
-        Check extension of filename and add if it is missed.
+        """Check extension of filename and add if it is missed.
 
         Parameters
         ----------
         fname : string
             Input filename (optional extension).
 
-        Raises
-        ------
-        OSError
-            -File extension is wrong. Only HDF5 can be parsed
-
         Returns
         -------
         fname : string
             Filename and proper extension.
 
+        Raises
+        ------
+        OSError
+            -File extension is wrong. Only HDF5 can be parsed
         """
         lst = fname.split(".")
 
@@ -2228,6 +2439,24 @@ class NEoutput:
 
     @staticmethod
     def myh5open(NEpath, fname="output_NE.h5"):
+        """Open FRENETIC HDF5 output read-only, with legacy and autosave fallbacks.
+
+        Parameters
+        ----------
+        NEpath : str or pathlib.Path
+            Directory containing the NE output files.
+        fname : str, optional
+            Requested filename; defaults to ``output_NE.h5``.
+
+        Returns
+        -------
+        h5py.File
+            Open file handle. The caller must close it.
+
+        Notes
+        -----
+        For the default filename, ``output.h5`` is tried if needed. If the requested file is absent, ``output_NE_asv.h5`` is tried.
+        """
         try:
             h5path = os.path.join(NEpath, fname)
             # back compatibility with v1 of FRENETIC 
@@ -2255,6 +2484,24 @@ class NEoutput:
 
     @staticmethod
     def get_output_version(NEpath, MapOutput):
+        """Detect the output version from the HDF5 file attribute.
+
+        Parameters
+        ----------
+        NEpath : str or pathlib.Path
+            FRENETIC NE output directory.
+        MapOutput : dict
+            Version map used by the legacy text-detection branch.
+
+        Returns
+        -------
+        str
+            Stored version string, or ``1.0`` when the attribute is absent.
+
+        Notes
+        -----
+        The code contains a legacy text fallback; its availability depends on the errors raised while opening HDF5 output.
+        """
         try:
             h5f = NEoutput.myh5open(NEpath)
             # check version attribute
@@ -2286,6 +2533,20 @@ class NEoutput:
 
     @staticmethod
     def get_duplicate_dset_names(mydict, keys=None):
+        """Find repeated dataset names while updating a list of previously seen names.
+
+        Parameters
+        ----------
+        mydict : dict
+            Nested dictionaries with dataset-name lists.
+        keys : list of str, optional
+            Previously seen names; updated in place if supplied.
+
+        Returns
+        -------
+        list of str
+            Dataset names encountered more than once.
+        """
         dupl = []
         if keys is None:
             keys = []
@@ -2305,6 +2566,22 @@ class NEoutput:
 
     @staticmethod
     def is_h5path_valid(h5f, group, version):
+        """Check that a named child exists in an open HDF5 handle.
+
+        Parameters
+        ----------
+        h5f : h5py.File or h5py.Group
+            Open handle whose name prefixes the child path.
+        group : str
+            Relative group or dataset path.
+        version : str
+            Output version included in error messages.
+
+        Returns
+        -------
+        bool
+            ``True`` if the path exists; missing paths raise ``NEOutputError``.
+        """
         path = "/".join([h5f.name, group])
         if path in h5f:
             return True
@@ -2313,6 +2590,18 @@ class NEoutput:
 
     @staticmethod
     def build_HDF5_path(out_tree):
+        """Flatten an output metadata tree into slash-separated dataset paths.
+
+        Parameters
+        ----------
+        out_tree : dict
+            Nested dictionaries and lists of dataset names.
+
+        Returns
+        -------
+        list of str
+            Paths derived from the tree. The ``input_xs`` branch is skipped.
+        """
         HDF5_path = []
         # key = "distributions"
         for key, val in out_tree.items():
@@ -2351,4 +2640,5 @@ class NEoutput:
         return HDF5_path
 
 class NEOutputError(Exception):
+    """Error raised by NEOutput operations."""
     pass

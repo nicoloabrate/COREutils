@@ -1,3 +1,5 @@
+"""Construct coupled core models from JSON input or HDF5 snapshots."""
+
 import os
 import re
 import sys
@@ -32,64 +34,49 @@ logger = logging.getLogger(__name__)
 
 
 class Core:
-    """
-    Define NE and TH core configurations.
+    """Represent geometry and optional neutronics and thermal-hydraulic core data.
 
     Parameters
     ----------
-    inpjson: string
-        Path to the input file in .json format.
+    inpjson : str or pathlib.Path
+        JSON input filename or HDF5 snapshot. JSON loading requires a string.
 
     Attributes
     ----------
-    AssemblyGeom : :class:`coreutils.core.Geometry.AssemblyGeometry`
-        Object with assembly geometrical features.
-    Map: :class:`coreutils.core.Map`
-        Object mapping the core assemblies with the different numerations.
-    NAss: int
+    Geometry : Geometry
+        Assembly, lattice, pin and axial geometry.
+    Map : Map
+        Assembly numbering and center coordinates for multidimensional cores.
+    nAss : int
         Number of assemblies.
-    NE: :class:`coreutils.core.NE`
-        Object for the NEutronic configuration.
-    TH: :class:`coreutils.core.TH`
-        Object for the Thermo-Hydraulic configuration.
-    Tc: np.array
-        Array with coolant temperatures for NE data.
-    Tf: np.array
-        Array with fuel temperatures for NE data.
-    TfTc: np.array
-        Array with fuel and coolant temperatures for NE data.
-    TimeEnd: float
-        End simulation time in seconds.
-    dim: int
+    NE : NE
+        Neutronics configuration, present when neutronics input is supplied.
+    TH : TH
+        Thermal-hydraulic configuration, present for multidimensional TH cases.
+    TimeEnd : float
+        Simulation end time in seconds.
+    TimeSnap : array_like
+        Requested output times in seconds.
+    dim : int
         Number of spatial dimensions.
-    power: float
-        Total power in Watt.
-    trans: bool
-        Boolean for transient case.
-    FreneticNamelist: dict
-        Dictionary containing keywords needed for FRENETIC input.
-
-    Methods
-    -------
-    getassemblytype :
-        Get type of a certain assembly.
-    replace :
-        Replace assemblies with user-defined new or existing type.
-    perturb :
-        Replace assemblies with user-defined new or existing type.
-    translate :
-        Replace assemblies with user-defined new or existing type.
-    perturbBC :
-        Spatially perturb cooling zone boundary conditions.
-    writecentermap :
-        Write assembly number and x and y coordinates of centers to text file.
-    getassemblylist :
-        Return assemblies belonging to a certain type.
-    writecorelattice :
-        Write core lattice to txt file.
+    power : float
+        Total core power in W.
+    coolant : str
+        Coolant name from common input.
+    trans : bool
+        Whether transient input is requested.
+    FreneticNamelist : dict
+        FRENETIC input settings, when the corresponding input section is supplied.
     """
 
     def __init__(self, inpjson):
+        """Build a core from JSON input or restore it from an HDF5 file.
+
+        Parameters
+        ----------
+        inpjson : str or pathlib.Path
+            Input filename containing ``.json`` or ``.h5``; JSON loading expects a string.
+        """
         if '.h5' in str(inpjson):
             write_coreutils_msg(f"Build core object from an existing .h5 file, {inpjson}")
             self._from_h5(inpjson)
@@ -276,9 +263,6 @@ class Core:
         ----------
         h5name : str
             Path to h5 file.
-
-        Returns:
-            None
         """
         h5f = myh5.read(h5name, metadata=False)
         for k, v in h5f.core.items():
@@ -294,14 +278,13 @@ class Core:
                 setattr(self, k, v)
 
     def getassemblytype(self, assemblynumber, config, isfren=False):
-        """
-        Get type of a certain assembly.
+        """Get type of a certain assembly.
 
         Parameters
         ----------
         assemblynumber : int
             Number of the assembly of interest
-        config: np.array
+        config : np.array
             Array defining the assembly arrangement with integers
         isfren : bool, optional
             Flag for FRENETIC numeration, by default ``False``
@@ -310,7 +293,6 @@ class Core:
         -------
         which : int
             Type of assembly corresponding to ``assemblynumber``.
-
         """
         if self.dim == 1:
             return config[0]
@@ -336,11 +318,6 @@ class Core:
             Flag for FRENETIC numeration, by default ``False``
         fname : str, optional
             Centermap file name, by default "centermap.txt".
-
-        Returns
-        -------
-        ``None``
-
         """
         # define regions
         typelabel = np.reshape(self.Map.type, (self.Map.Nx*self.Map.Ny, 1))
@@ -363,14 +340,13 @@ class Core:
             f.write("\n")
 
     def getassemblylist(self, atype, config, match=True, isfren=False):
-        """
-        Return assemblies belonging to a certain type.
+        """Return assemblies belonging to a certain type.
 
         Parameters
         ----------
         atype : int
             Desired assembly type.
-        config: np.array
+        config : np.array
             Array defining the assembly arrangement with integers
         match : bool, optional
             If ``True``, it takes the assemblies matching with atype. If
@@ -382,7 +358,6 @@ class Core:
         -------
         matchedass : list
             List of matching/non-matching assemblies.
-
         """
         asstypes = config.flatten(order='C')
 
@@ -412,22 +387,23 @@ class Core:
         serpheader : bool, optional
             Serpent 2 code instructions for core lattice geometry
             header, by default ``False``.
-        string: bool
+        string : bool
             Format of the file entries, by default ``True``.
-        whichconf: string
+        whichconf : string
             Type of configuration, by default ``"NE"``.
         numbers : bool, optional
             Print assembly numbers instead of assembly names in the core 
             lattice.
         fren : bool, optional
             Flag for FRENETIC numeration, by default ``True``
-        time: float
+        time : float
             Time instant of the desired configuration, in seconds
 
         Returns
         -------
-        ``None``
-
+        numpy.ndarray or None
+            Assembly labels or numbers in the requested layout when ``fname=None``.
+            Otherwise writes the layout to ``fname`` and returns ``None``.
         """
         Nx, Ny = self.Map.Nx+0, self.Map.Ny+0
         asstypes = cp(self.__dict__[whichconf].config[time])
@@ -492,6 +468,15 @@ class Core:
     def plot(self, config, mode='radial'):
         # plot configurations
 
+        """Plot an initial radial core configuration.
+
+        Parameters
+        ----------
+        config : str
+            Configuration selector: ``GE``/``Geometry``, ``NE``/``neutronics`` or ``TH``/``thermohydraulics``.
+        mode : str, optional
+            Plot mode; only ``radial`` is implemented.
+        """
         if config in ['GE', 'Geometry', 'geometry']:
             config = 'Geometry'
         elif config in ['NE', 'neutronics', 'Neutronics']:

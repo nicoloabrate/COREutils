@@ -1,3 +1,5 @@
+"""Parse and normalize COREutils JSON input sections."""
+
 import os
 import json
 import logging
@@ -76,13 +78,25 @@ logger = logging.getLogger(__name__)
 
 
 def parse(inp):
-    """
-    Parse .json input file.
+    """Parse .json input file.
 
     Parameters
     ----------
     inp : str
         Path for .json file.
+
+    Returns
+    -------
+    CIargs : dict
+        Common input arguments.
+    GEargs : dict
+        Geometry input arguments.
+    NEargs : dict or None
+        Neutronics arguments, or ``None`` when the section is absent.
+    THargs : dict or None
+        Thermal-hydraulic arguments, or ``None`` when the section is absent.
+    FRNargs : dict or None
+        FRENETIC namelist arguments, or ``None`` when the section is absent.
 
     Raises
     ------
@@ -90,15 +104,6 @@ def parse(inp):
         -Input file path is missing!
         -File %s is missing!
         -Something is wrong with the input .json file!
-
-    Returns
-    -------
-    CIargs : list
-        List of CI module arguments.
-    NEargs : list
-        List of NE module arguments.
-    THargs : list
-        List of TH module arguments.
     """
     if isinstance(inp, str) is False:
         logger.critical("Input .json input file missing or not found!")
@@ -156,24 +161,22 @@ def parse(inp):
 
 
 def __parseCI(inp):
-    """
-    Parse CI input from .json dict.
+    """Parse CI input from .json dict.
 
     Parameters
     ----------
     inp : dict
         json input.
 
-    Raises
-    ------
-    ParserError
-        Missing mandatory arguments.
-
     Returns
     -------
     CIargs : dict
         Dict of arguments.
 
+    Raises
+    ------
+    ParserError
+        Missing mandatory arguments.
     """
     # assign keys
     CIargs = {}
@@ -208,24 +211,22 @@ def __parseCI(inp):
 
 
 def __parseGE(inp):
-    """
-    Parse GE input from .json dict.
+    """Parse GE input from .json dict.
 
     Parameters
     ----------
     inp : dict
         json input.
 
-    Raises
-    ------
-    ParserError
-        Missing mandatory arguments.
-
     Returns
     -------
     GEargs : dict
         Dict of arguments.
 
+    Raises
+    ------
+    ParserError
+        Missing mandatory arguments.
     """
     # assign keys
     GEargs = {}
@@ -269,24 +270,24 @@ def __parseGE(inp):
 
 
 def __parseNE(inp, dim):
-    """
-    Parse NE input from .json dict.
+    """Parse NE input from .json dict.
 
     Parameters
     ----------
     inp : dict
         NE input.
-
-    Raises
-    ------
-    ParserError
-        Missing mandatory arguments.
+    dim : int
+        Number of spatial dimensions from the geometry section.
 
     Returns
     -------
     NEargs : dict
         Dict of arguments.
 
+    Raises
+    ------
+    ParserError
+        Missing mandatory arguments.
     """
     # make keys lower case to be case insensitive
     inp = lowcasedict(inp)
@@ -335,24 +336,22 @@ def __parseNE(inp, dim):
 
 
 def __parseTH(inp):
-    """
-    Parse TH input from .json dict.
+    """Parse TH input from .json dict.
 
     Parameters
     ----------
     inp : dict
         TH input.
 
-    Raises
-    ------
-    ParserError
-        Missing mandatory arguments.
-
     Returns
     -------
     THargs : dict
         Dict of arguments.
 
+    Raises
+    ------
+    ParserError
+        Missing mandatory arguments.
     """
     # make keys lower case to be case insensitive
     inp = lowcasedict(inp)
@@ -419,8 +418,7 @@ def __parseTH(inp):
 
 
 def __parseFRN(inp, CIargs, GEargs, NEargs, THargs):
-    """
-    Parse FRENETIC keywords from .json dict.
+    """Parse FRENETIC keywords from .json dict.
 
     Parameters
     ----------
@@ -435,16 +433,15 @@ def __parseFRN(inp, CIargs, GEargs, NEargs, THargs):
     THargs : dict
         Thermal-hydraulic input arguments.
 
-    Raises
-    ------
-    ParserError
-        Missing mandatory arguments.
-
     Returns
     -------
     FRNargs : dict
         Dict of arguments.
 
+    Raises
+    ------
+    ParserError
+        Missing mandatory arguments.
     """
     # make keys lower case to be case insensitive
     inp = lowcasedict(inp)
@@ -494,4 +491,5 @@ def __parseFRN(inp, CIargs, GEargs, NEargs, THargs):
 
 
 class ParserError(Exception):
+    """Invalid or incomplete COREutils input."""
     pass

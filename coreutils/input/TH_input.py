@@ -1,3 +1,5 @@
+"""Pydantic models for thermal-hydraulic perturbations and prescribed power."""
+
 from pydantic import ConfigDict
 from pydantic import BaseModel, Field, AliasPath, AliasChoices
 from pydantic import PositiveInt, PositiveFloat, NonNegativeFloat
@@ -7,23 +9,38 @@ from coreutils.input.input_model import *
 
 class func_BCs(BaseModel):
 
+    """Validate a boundary-condition time offset ``dt`` and multiplicative ``variation``, both nonnegative."""
     dt: NonNegativeFloat
     variation: NonNegativeFloat
 
 
 class func_power(BaseModel):
 
+    """Validate a nonnegative power sample: ``time`` in seconds and ``value`` in W."""
     time: NonNegativeFloat
     value: NonNegativeFloat
 
 
 class pertBCs(BaseModel):
+    """Validate assembly groups and one boundary-condition profile source.
+
+    ``which`` contains groups of positive assembly numbers. ``func`` provides
+    step or linear segments; alternatively ``filepath`` provides one filename
+    or one per group. File loading is not implemented by ``TH.perturbBCs``.
+    """
     which: List[List[PositiveInt]]
     func: Optional[List[Dict[str, func_BCs]]] = None
     filepath: Optional[List[str]] = None
 
     @model_validator(mode="after")
     def validate(self) -> 'pertBCs':
+        """Check exclusive profile sources, segment names and filename counts.
+
+        Returns
+        -------
+        pertBCs
+            The validated model; raises ``ValueError`` for inconsistent input.
+        """
         if self.func is None and self.filepath is None:
             raise ValueError("Either func or filepath must be provided!")
 
@@ -43,12 +60,19 @@ class pertBCs(BaseModel):
 
 
 class perturbBCs_obj(BaseModel):
+    """Group optional mass-flow-rate, temperature and pressure perturbation inputs."""
     massflowrate: Optional[pertBCs] = None
     temperature: Optional[pertBCs] = None
     pressure: Optional[pertBCs] = None
 
 
 class power_obj(BaseModel):
+    """Validate prescribed power in ``channels``, ``shape`` or ``shape_time`` mode.
+
+    ``which`` groups one-based assembly numbers. ``func`` and ``filepath``
+    provide histories, while ``shape_factor``/``shape_factors`` name a fixed
+    spatial shape file. Detailed array and time validation occurs in ``TH``.
+    """
     mode: str = "channels"
     which: Optional[List[List[PositiveInt]]] = None
     func: Optional[Any] = None
@@ -58,6 +82,13 @@ class power_obj(BaseModel):
 
     @model_validator(mode="after")
     def validate(self) -> 'power_obj':
+        """Check mode-dependent power source and shape requirements.
+
+        Returns
+        -------
+        power_obj
+            The validated model; raises ``ValueError`` for inconsistent input.
+        """
         mode = self.mode.casefold().replace("-", "_")
         valid_modes = ["channels", "shape", "shape_time"]
         if mode not in valid_modes:

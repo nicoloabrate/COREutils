@@ -35,6 +35,15 @@ class mesh:
 
     def __init__(self, fname, verbosity=False):
 
+        """Read FreeFEM vertices, triangles, boundaries and their labels.
+
+        Parameters
+        ----------
+        fname : str or pathlib.Path
+            FreeFEM ``savemesh`` filename. Only the two-dimensional FF++ format is implemented.
+        verbosity : bool, optional
+            Compatibility argument; currently unused.
+        """
         lines = []
         linesapp = lines.append
         if os.path.exists(fname):
@@ -106,6 +115,15 @@ class ffdata:
 
     def __init__(self, vhname, ffnames=None):
 
+        """Load a finite-element mapping and optional solution files.
+
+        Parameters
+        ----------
+        vhname : str or pathlib.Path
+            Text file containing integer finite-element degree-of-freedom indices.
+        ffnames : list of str, optional
+            Real or complex numeric solution files, stored by filename stem.
+        """
         if os.path.exists(vhname):
             vh = np.loadtxt(vhname, dtype=np.int64)
         else:
@@ -138,6 +156,43 @@ def ffplot(mesh, Vh, ffdata=None, surf=False, showmesh=False,
 
     # fig = plt.figure()
     # ax = fig.add_subplot(111)
+    """Draw a supported FreeFEM field and optional domain boundaries.
+
+    Parameters
+    ----------
+    mesh : mesh
+        Loaded two-dimensional FreeFEM mesh.
+    Vh : numpy.ndarray
+        Finite-element degree-of-freedom mapping.
+    ffdata : numpy.ndarray, optional
+        Field values to contour; required for a field plot.
+    surf : bool, optional
+        Surface plotting switch; only false is implemented.
+    showmesh : bool, optional
+        Use a triangulation of all points when true.
+    showboundary : bool, optional
+        Draw the mesh boundary edges.
+    clevels : int, optional
+        Compatibility argument; currently unused.
+    contour : bool, optional
+        Contour-line switch; only false (filled contours) is implemented.
+    interp : bool, optional
+        Interpolation switch; only true is implemented.
+    cmap : str, optional
+        Matplotlib colormap name.
+    levels : int or array_like, optional
+        Number or positions of filled-contour levels.
+    figname : str, optional
+        Output figure filename; no figure is saved when omitted.
+    regions : list of int, optional
+        Mesh region labels to include.
+    **kwargs : dict
+        Compatibility keyword arguments; currently unused.
+
+    Notes
+    -----
+    The completed field paths support P0/P1 data. Other plotting modes are marked under development in the implementation.
+    """
     xp, yp, xmsh, ymsh = PrepareMesh(mesh.points, mesh.triangles)
 
     if ffdata is not None:
@@ -219,27 +274,25 @@ def ffplot(mesh, Vh, ffdata=None, surf=False, showmesh=False,
 
 
 def PrepareMesh(points, triangles):
-    """
-    Define mesh parameters for plotting.
+    """Extract vertex coordinates and triangle corner coordinates.
 
     Parameters
     ----------
-    points : TYPE
-        DESCRIPTION.
-    triangles : TYPE
-        DESCRIPTION.
+    points : numpy.ndarray
+        Mesh vertices with x and y coordinates in the first two rows.
+    triangles : numpy.ndarray
+        Triangle connectivity with one-based vertex indices in the first three rows.
 
     Returns
     -------
-    xp : TYPE
-        DESCRIPTION.
-    yp : TYPE
-        DESCRIPTION.
-    xmsh : TYPE
-        DESCRIPTION.
-    ymsh : TYPE
-        DESCRIPTION.
-
+    xp : numpy.ndarray
+        Vertex x coordinates.
+    yp : numpy.ndarray
+        Vertex y coordinates.
+    xmsh : numpy.ndarray
+        Triangle x coordinates with shape (3, nTriangles).
+    ymsh : numpy.ndarray
+        Triangle y coordinates with shape (3, nTriangles).
     """
     xp, yp = points[0, :], points[1, :]
     xmsh = np.array([xp[triangles[0, :]-1],
@@ -254,19 +307,17 @@ def PrepareMesh(points, triangles):
 
 
 def rowvec(S):
-    """
-    Transpose array if needed.
+    """Transpose a two-dimensional array when it has more rows than columns.
 
     Parameters
     ----------
-    S : TYPE
-        DESCRIPTION.
+    S : numpy.ndarray
+        Input array; one-dimensional arrays are returned unchanged.
 
     Returns
     -------
-    S : TYPE
-        DESCRIPTION.
-
+    numpy.ndarray
+        Input array or its transpose.
     """
     try:
         s1, s2 = S.shape
@@ -278,22 +329,27 @@ def rowvec(S):
 
 
 def ConvertPdeData(mesh, Vh, xyrawdata):
-    """
-    Detect FE type and return data in points-triangles format.
+    """Infer the finite-element type and arrange field values by triangle.
 
     Parameters
     ----------
-    mesh : TYPE
-        DESCRIPTION.
-    Vh : TYPE
-        DESCRIPTION.
-    xyrawdata : TYPE
-        DESCRIPTION.
+    mesh : mesh
+        Loaded mesh providing vertex and triangle counts.
+    Vh : numpy.ndarray
+        Finite-element index mapping. Implemented return paths support P0 and P1.
+    xyrawdata : numpy.ndarray
+        Field components by degree of freedom, with shape (nComponents, nDof).
 
     Returns
     -------
-    None.
+    eltype : str
+        Finite-element type inferred from mapping length.
+    xydata : numpy.ndarray
+        Data for the last field component, arranged by triangle.
 
+    Notes
+    -----
+    P1b, P2 and missing-mapping branches are incomplete and do not produce a valid return value.
     """
     nt = mesh.nt
     ndim, ndof = xyrawdata.shape
@@ -356,6 +412,25 @@ def ConvertPdeData(mesh, Vh, xyrawdata):
 
 def PrepareCoordinates(eltype, xmsh, ymsh, doz=True):
 
+    """Prepare triangle coordinates for P0/P1 or bubble-enriched P1 fields.
+
+    Parameters
+    ----------
+    eltype : str
+        Element type: ``P0``, ``P1`` or ``P1b``; P2 is incomplete.
+    xmsh : numpy.ndarray
+        Triangle x coordinates with shape (3, nTriangles).
+    ymsh : numpy.ndarray
+        Triangle y coordinates with shape (3, nTriangles).
+    doz : bool, optional
+        Retain original triangle coordinates as auxiliary coordinates for P1b.
+
+    Returns
+    -------
+    tuple
+        ``(xdata, ydata, xdataz, ydataz)``. Auxiliary coordinates are empty lists
+        for P0/P1, or for P1b when ``doz=False``.
+    """
     if eltype in ['P0', 'P1']:
 
         xdata, ydata = xmsh, ymsh
@@ -391,6 +466,26 @@ def PrepareCoordinates(eltype, xmsh, ymsh, doz=True):
 
 def PrepareData(eltype, triangles, xydata, xmsh, ymsh):
 
+    """Return plot data for the implemented P0/P1 element paths.
+
+    Parameters
+    ----------
+    eltype : str
+        Element type; only ``P0`` and ``P1`` return valid data.
+    triangles : numpy.ndarray
+        Compatibility argument; currently unused.
+    xydata : numpy.ndarray
+        Field values arranged by triangle.
+    xmsh : numpy.ndarray
+        Compatibility argument; currently unused.
+    ymsh : numpy.ndarray
+        Compatibility argument; currently unused.
+
+    Returns
+    -------
+    tuple
+        ``(xydata, None, None)`` for P0/P1. P1b and P2 paths are incomplete.
+    """
     ndim = len(xydata)
     if eltype in ['P0', 'P1']:
 

@@ -1,3 +1,5 @@
+"""Assembly, lattice, pin and axial geometry models."""
+
 import numpy as np
 from coreutils.core.Map import Map
 from coreutils.tools.utils import MyDict
@@ -6,35 +8,47 @@ from coreutils.core.MaterialData import IsotopicComposition
 
 
 class Geometry:
-    """Define an object representing the geometry of the core.
+    """Represent core geometry, assembly definitions, pins and lattices.
 
     Parameters
     ----------
-     GEargs: dict, optional
-        Dict containing info to build the object, by default ``None``.
-    inpdict: dict, optional
-        Object stored as a dict, by default ``None``.
+    GEargs : dict, optional
+        Parsed geometry input. Used in preference to ``inpdict`` when provided.
+    inpdict : dict, optional
+        Serialized geometry attributes to restore.
 
     Attributes
     ----------
-    edge: str
-        Assembly edge
-    area: float
-        Assembly area
-    perimeter: float
-        Assembly perimeter
-    type: str
-        Assembly type.
-    numedges: int
-        Number of edges of the assembly
-
-    Methods
-    -------
-    compute_volume(self, height):
-        Compute volume of the assembly slice.
+    AssemblyGeometry : AssemblyGeometry
+        Transverse assembly dimensions in cm and areas in cm squared.
+    AssemblyDefinition : dict
+        Axial material or lattice cuts for each assembly type.
+    config : dict
+        Assembly-type maps indexed by configuration time.
+    assemblytypes : MyDict
+        Integer assembly-type identifiers mapped to names.
+    Map : Map
+        Assembly numbering and coordinates, available for multidimensional cores.
+    nAss : int
+        Number of assemblies.
+    Pin : dict
+        Pin geometries, when pin input is supplied.
+    LatticeGeometry : dict
+        Lattice geometries, when lattice input is supplied.
+    material_composition : dict
+        Isotopic compositions, when material input is supplied.
     """
 
     def __init__(self, GEargs=None, inpdict=None):
+        """Build geometry from parsed input or restore serialized attributes.
+
+        Parameters
+        ----------
+        GEargs : dict, optional
+            Parsed geometry input. Used in preference to ``inpdict`` when provided.
+        inpdict : dict, optional
+            Serialized geometry attributes to restore.
+        """
         if GEargs is not None:
             self._init(GEargs)
         elif inpdict is not None:
@@ -45,6 +59,13 @@ class Geometry:
     def _init(self, inpdict):
         # assign geometric quantities
         # --- ASSEMBLY
+        """Build assembly maps, pins, lattices and compositions from parsed geometry input.
+
+        Parameters
+        ----------
+        inpdict : dict
+            Parsed GE input containing assembly, lattice, pin and material definitions.
+        """
         self.AssemblyGeometry = AssemblyGeometry(inpdict['lattice_pitch'], inpdict['shape'])
 
         # assign further info, if provided
@@ -228,20 +249,20 @@ class Geometry:
                 setattr(self, k, v)
 
     def replaceSA(self, core, repl, time, dim, isfren=False):
-        """
-        Replace full assemblies.
+        """Replace full assemblies.
 
         Parameters
         ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
         repl : dict
             Dictionary with SA name as key and list of SAs to be replaced as value
+        time : float
+            Configuration time in seconds.
+        dim : int
+            Number of spatial dimensions of the configuration.
         isfren : bool, optional
             Flag for FRENETIC numeration, by default ``False``.
-
-        Returns
-        -------
-        ``None``
-
         """
         if float(time) in self.config.keys():
             now = float(time)
@@ -288,6 +309,17 @@ class Geometry:
 
     def homogenise_pin(self, pin_types=None):
 
+        """Store area-weighted isotopic compositions for the selected pins.
+
+        Parameters
+        ----------
+        pin_types : str or list of str, optional
+            Names to homogenise; all available types are processed when omitted.
+
+        Notes
+        -----
+        Updates ``material_composition`` in place. Void regions contribute no mass.
+        """
         if not hasattr(self, "Pin"):
             raise GeometryError("Geometry object does not have Pin attribute.")
 
@@ -334,6 +366,17 @@ class Geometry:
 
     def homogenise_lattice(self, lattice_types=None):
 
+        """Store area-weighted isotopic compositions for the selected lattices.
+
+        Parameters
+        ----------
+        lattice_types : str or list of str, optional
+            Names to homogenise; all available types are processed when omitted.
+
+        Notes
+        -----
+        Updates ``material_composition`` in place. Void regions contribute no mass. Only lattices containing one pin type are supported.
+        """
         if not hasattr(self, "LatticeGeometry"):
             raise GeometryError("Geometry object does not have LatticeGeometry attribute.")
 
@@ -391,40 +434,45 @@ class Geometry:
 
 
 class AssemblyGeometry:
-    """
-    Define an assembly object in the x-y plane.
+    """Describe an assembly cross section.
 
     Parameters
     ----------
-    pitch: float, optional
-        Pitch of the assembly, by default ``None``. If ``None``, it 
-        assumed that the object is parsed from a dictionary.
-    asstype: string, optional
-        It can be "H" (hexagonal) or "S" (squared), by default ``None``.
-        If ``None``, it assumed that the object is parsed from a dictionary.
-    inpdict: dict, optional
-        Object stored as a dict, by default ``None``.
+    pitch : float, optional
+        Assembly pitch in cm (slab height for ``'1D'``).
+    asstype : str, optional
+        Assembly shape: ``'H'``, ``'S'`` or ``'1D'``.
+    inpdict : dict, optional
+        Serialized attributes used instead of the geometric input.
 
     Attributes
     ----------
-    edge: str
-        Assembly edge
+    edge: float
+        Assembly edge length in cm (H/S shapes)
     area: float
-        Assembly area
+        Assembly cross-sectional area in cm2 (unit area for 1D)
     perimeter: float
-        Assembly perimeter
+        Assembly perimeter in cm (H/S shapes)
     type: str
         Assembly type.
     numedges: int
         Number of edges of the assembly
-
-    Methods
-    -------
-    compute_volume(self, height):
-        Compute volume of the assembly slice.
+    pitch : float
+        Assembly pitch in cm, assigned for hexagonal and slab shapes.
     """
 
     def __init__(self, pitch=None, asstype=None, inpdict=None):
+        """Describe an assembly cross section.
+
+        Parameters
+        ----------
+        pitch : float, optional
+            Assembly pitch in cm (slab height for ``'1D'``).
+        asstype : str, optional
+            Assembly shape: ``'H'``, ``'S'`` or ``'1D'``.
+        inpdict : dict, optional
+            Serialized attributes used instead of the geometric input.
+        """
         if inpdict is None:
             self._init(pitch, asstype)
         else:
@@ -432,6 +480,15 @@ class AssemblyGeometry:
 
     def _init(self, pitch, asstype):
         # --- hexagonal assembly
+        """Initialize the geometric attributes from the supplied dimensions.
+
+        Parameters
+        ----------
+        pitch : float
+            Assembly pitch in cm (slab height for ``'1D'``).
+        asstype : str
+            Assembly shape: ``'H'``, ``'S'`` or ``'1D'``.
+        """
         if asstype == 'H':
             # by definition of pitch between two hexagonal assemblies
             self.apothema = pitch/2
@@ -463,7 +520,7 @@ class AssemblyGeometry:
 
         Parameters
         ----------
-        height: float
+        height : float
             Axial width considered for the volume.
 
         Returns
@@ -490,39 +547,30 @@ class AssemblyGeometry:
 
 
 class LatticeGeometry:
-    """Define a regular lattice object in the x-y plane. Now only lattices
-    with identical pins are supported.
+    """Describe identical pins, coolant and wrapper in a lattice.
 
     Parameters
     ----------
-    ass_pitch: float, optional
-        Pitch of the lattice, by default ``None``. If ``None``, it 
-        assumed that the object is parsed from a dictionary.
-    n_pins: int, optional
-        Number of pins composing the lattice, by default ``None``. If ``None``, it 
-        assumed that the object is parsed from a dictionary.
-    pin_radius: float, optional
-        External radius of the pin (i.e., the surface in contact with the fluid),
-        by default ``None``. If ``None``, it assumed that the object is parsed 
-        from a dictionary.
-    pin_pitch: float, optional
-        Pin-to-Pin distance, by default ``None``. If ``None``, it 
-        assumed that the object is parsed from a dictionary.
-    lattype: string, optional
-        It can be "H" (hexagonal) or "S" (squared), by default ``None``.
-        If ``None``, it assumed that the object is parsed from a dictionary.
-    wrap_width: float, optional
-        Thickness of the wrapper (box) enclosing the pins and the coolant, by default 0.
-    wrap_width: str, optional
-        Constituting material of the wrapper (box) enclosing the pins and the coolant, by default ``None``.
-    inter_ass_width: float, optional
-        Thickness of the coolant layer between each lattice and its neighbour (inter-assembly 
-        clearance), by default 0.
-    inpdict: dict, optional
-        Object stored as a dict, by default ``None``.
-    coolant: str, optional
-        Name of the material used as coolant in the lattice, by default ``None``.
-
+    ass_pitch : float, optional
+        Assembly pitch in cm.
+    n_pins : int, optional
+        Number of identical pins.
+    pin_radius : float, optional
+        Outer pin radius in cm.
+    pin_pitch : float, optional
+        Distance between adjacent pin centers in cm.
+    lattype : str, optional
+        Lattice shape: ``'H'``, ``'S'`` or ``'HC'``.
+    wrap_width : float, optional
+        Wrapper thickness in cm; defaults to zero.
+    wrap_mat : str, optional
+        Wrapper material name.
+    inter_ass_width : float, optional
+        Inter-assembly gap width in cm; defaults to zero.
+    coolant : str, optional
+        Coolant material name.
+    inpdict : dict, optional
+        Serialized attributes used instead of the geometric input.
 
     Attributes
     ----------
@@ -536,7 +584,7 @@ class LatticeGeometry:
         Lattice pitch.
     wrapWidth: float
         Thickness of the wrapper (box) enclosing the pins and the coolant.
-    interAssWidth: float
+    interassWidth: float
         Thickness of the coolant layer between each lattice and its neighbour (inter-assembly clearance).
     coolArea: float
         Area occupied by the coolant.
@@ -548,14 +596,38 @@ class LatticeGeometry:
         Area occupied by the wrapper.
     interassArea: float
         Area occupied by the inter-assembly clearance.
-    wetPerimenter: float
+    wetPerimeter: float
         Wet perimeter inside the lattice.
-
     """
 
     def __init__(self, ass_pitch=None, n_pins=None, pin_radius=None, 
                  pin_pitch=None, lattype=None, wrap_width=0, wrap_mat=None,
                  inter_ass_width=0, coolant=None, inpdict=None):
+        """Describe identical pins, coolant and wrapper in a lattice.
+
+        Parameters
+        ----------
+        ass_pitch : float, optional
+            Assembly pitch in cm.
+        n_pins : int, optional
+            Number of identical pins.
+        pin_radius : float, optional
+            Outer pin radius in cm.
+        pin_pitch : float, optional
+            Distance between adjacent pin centers in cm.
+        lattype : str, optional
+            Lattice shape: ``'H'``, ``'S'`` or ``'HC'``.
+        wrap_width : float, optional
+            Wrapper thickness in cm; defaults to zero.
+        wrap_mat : str, optional
+            Wrapper material name.
+        inter_ass_width : float, optional
+            Inter-assembly gap width in cm; defaults to zero.
+        coolant : str, optional
+            Coolant material name.
+        inpdict : dict, optional
+            Serialized attributes used instead of the geometric input.
+        """
         if inpdict is None:
             self._init(ass_pitch, n_pins, pin_radius, pin_pitch, lattype, 
                        wrap_width=wrap_width, wrap_mat=wrap_mat, inter_ass_width=inter_ass_width, coolant=coolant)
@@ -564,6 +636,29 @@ class LatticeGeometry:
 
     def _init(self, ass_pitch, n_pins, pin_radius, pin_pitch, lattype, 
               wrap_width, wrap_mat, inter_ass_width, coolant):
+        """Initialize the geometric attributes from the supplied dimensions.
+
+        Parameters
+        ----------
+        ass_pitch : float
+            Assembly pitch in cm.
+        n_pins : int
+            Number of identical pins.
+        pin_radius : float
+            Outer pin radius in cm.
+        pin_pitch : float
+            Distance between adjacent pin centers in cm.
+        lattype : str
+            Lattice shape: ``'H'``, ``'S'`` or ``'HC'``.
+        wrap_width : float
+            Wrapper thickness in cm; defaults to zero.
+        wrap_mat : str
+            Wrapper material name.
+        inter_ass_width : float
+            Inter-assembly gap width in cm; defaults to zero.
+        coolant : str
+            Coolant material name.
+        """
         self.type = lattype
         self.nPins = n_pins
         self.pinRad = pin_radius
@@ -614,15 +709,14 @@ class LatticeGeometry:
 
 
 class PinGeometry:
-    """Define a pin object in the x-y plane.
+    """Describe concentric pin regions sorted by outer radius.
 
     Parameters
     ----------
-    pindata: dict or list, optional
-        Data structure containing materials (keys if dict, 1st item if list) 
-        and radius in cm (values if dict, 2nd item if list), by deafult ``None``.
-    inpdata: dict or list, optional
-        Object stored as a dict or list, by default ``None``.
+    pindata : dict or list, optional
+        Material-to-radius mapping or list of material/radius pairs, with radii in cm.
+    inpdict : dict, optional
+        Serialized attributes used instead of the geometric input.
 
     Attributes
     ----------
@@ -633,6 +727,15 @@ class PinGeometry:
     """
 
     def __init__(self, pindata=None, inpdict=None):
+        """Describe concentric pin regions sorted by outer radius.
+
+        Parameters
+        ----------
+        pindata : dict or list, optional
+            Material-to-radius mapping or list of material/radius pairs, with radii in cm.
+        inpdict : dict, optional
+            Serialized attributes used instead of the geometric input.
+        """
         if inpdict is None:
             self._init(pindata)
         else:
@@ -640,6 +743,13 @@ class PinGeometry:
 
     def _init(self, pindata):
         # parse materials and radii
+        """Initialize the geometric attributes from the supplied dimensions.
+
+        Parameters
+        ----------
+        pindata : dict or list
+            Material-to-radius mapping or list of material/radius pairs, with radii in cm.
+        """
         if isinstance(pindata, dict):
             mats = [k for k in pindata.keys()]
             radi = [v for v in pindata.values()]
@@ -678,24 +788,24 @@ class PinGeometry:
 
 
 class AxialConfig:
-    """
-    Define the NE axial core configuration at a certain time instant.
+    """Build axial neutronics regions and homogenisation weights.
 
     Parameters
     ----------
     cuts : dict, optional
-        Cuts defining different material regions, by default ``None``
-    splitz : list, optional
-        List with the number of elements per axial region, by default ``None``
-    labels : list, optional
-        List of region labels, by default ``None``
+        Fine ``xscuts`` per assembly type and coarse axial ``zcuts`` in cm.
+    splitz : array_like, optional
+        Number of computational cells in each coarse axial interval.
+    labels : dict, optional
+        Region names mapped to plot labels; names are used when omitted.
     NE_dim : int, optional
-        Number of spatial dimensions of the model, by default 3
-    inpdict : _type_, optional
-        Input dictionary with the object (if read outside this class), by default None
-    assemblynames : list, optional
-        List with names of the various assembly type, by default None
-
+        Spatial dimension, retained for compatibility; currently unused.
+    assemblynames : iterable of str, optional
+        Assembly type names in configuration order; required for a new configuration.
+    colors : dict, optional
+        Region names mapped to colors for fine-to-coarse mapping.
+    inpdict : dict, optional
+        Serialized attributes used instead of the geometric input.
 
     Attributes
     ----------
@@ -704,7 +814,7 @@ class AxialConfig:
     zcuts : list
         List of cuts common to the whole reactor
     nZ: int
-        Number of zcuts.
+        Number of coarse axial intervals, equal to len(zcuts) - 1.
     cutsregions: ordered dict
         Dict containing the regions composing the various cuts
         of each assembly type. It is useful to identify the 
@@ -728,8 +838,7 @@ class AxialConfig:
         Dict containing the axial regions (as string)
         inside each assembly type (dict keys).
     config: ordered dict
-        Dict containing the number of axial regions
-        inside each assembly type (dict keys).
+        Assembly type identifiers mapped to ordered lists of region identifiers.
     homogenised: bool
         Flag to indicate if regions are homogenised.
     splitz: np.array
@@ -743,18 +852,30 @@ class AxialConfig:
         Height of each axial element. The array has length
         equal to the sum of all the numbers in 
         splitz.
-
-    Methods
-    -------
-    nReg: returns the number of regions.
-    mapFine2Coarse: returns the regions, labels and weights for 
-        the axial regions involved in the spatial homogenisation. 
-
     """
 
     def __init__(self, cuts=None, splitz=None, labels=None,
                  NE_dim=3, inpdict=None, assemblynames=None,
                  colors=None):
+        """Build axial neutronics regions and homogenisation weights.
+
+        Parameters
+        ----------
+        cuts : dict, optional
+            Fine ``xscuts`` per assembly type and coarse axial ``zcuts`` in cm.
+        splitz : array_like, optional
+            Number of computational cells in each coarse axial interval.
+        labels : dict, optional
+            Region names mapped to plot labels; names are used when omitted.
+        NE_dim : int, optional
+            Spatial dimension, retained for compatibility; currently unused.
+        inpdict : dict, optional
+            Serialized attributes used instead of the geometric input.
+        assemblynames : iterable of str, optional
+            Assembly type names in configuration order; required for a new configuration.
+        colors : dict, optional
+            Region names mapped to colors for fine-to-coarse mapping.
+        """
         if inpdict is None:
             self._init(cuts, splitz, labels=labels, NE_dim=NE_dim,
                        assemblynames=assemblynames, colors=colors)
@@ -762,6 +883,23 @@ class AxialConfig:
             self._from_dict(inpdict)
 
     def _init(self, cuts, splitz, labels=None, NE_dim=3, assemblynames=None, colors=None):
+        """Initialize the geometric attributes from the supplied dimensions.
+
+        Parameters
+        ----------
+        cuts : dict
+            Fine ``xscuts`` per assembly type and coarse axial ``zcuts`` in cm.
+        splitz : array_like
+            Number of computational cells in each coarse axial interval.
+        labels : dict
+            Region names mapped to plot labels; names are used when omitted.
+        NE_dim : int
+            Spatial dimension, retained for compatibility; currently unused.
+        assemblynames : iterable of str
+            Assembly type names in configuration order; required for a new configuration.
+        colors : dict
+            Region names mapped to colors for fine-to-coarse mapping.
+        """
         if isinstance(splitz, list):
             splitz = np.asarray(splitz, dtype=int)
 
@@ -912,25 +1050,28 @@ class AxialConfig:
 
     @staticmethod
     def mapFine2Coarse(cuts, zcuts, colors):
-        """
-        Generate dictionaries with region names, labels and weights for homogenisation.
+        """Generate dictionaries with region names, labels and weights for homogenisation.
 
         Parameters
         ----------
-        cuts : ordered dict
-            Dictionary with values ``AxialCuts`` objects assigned to assembly type
+        cuts : iterable of tuple
+            Fine regions as ``(region_name, label, lower_z, upper_z)`` tuples,
+            ordered by axial position.
         zcuts : list
             List of cuts common to the whole reactor
+        colors : dict or None
+            Region-label-to-color mapping; omitted colors are stored as ``None``.
 
         Returns
         -------
-        _type_
-            _description_
-
-        Raises
-        ------
-        OSError
-            _description_
+        cutsregions : dict
+            Region-name arrays by mixture component (M1, M2, ...).
+        cutslabels : dict
+            Matching label arrays.
+        cutsweights : dict
+            Axial overlap fractions used for homogenisation.
+        cutscolors : dict
+            Matching region colors.
         """
         NZ = len(zcuts)-1
         cutsregions = {'M1': np.zeros((NZ,), dtype=object)}
@@ -997,22 +1138,20 @@ class AxialConfig:
 
 
 class AxialCuts:
-    """
-    Define the axial cuts for a certain type of assembly.
+    """Store and check axial material cuts.
 
     Parameters
     ----------
-    up: list, optional
-        Upper z-coordinate, by default ``None``
-    lo: list, optional
-        Lower z-coordinate, by default ``None``
-    r: list, optional
-        String identifying the region within upz and lowz, by default ``None``
-    labels: list, optional
-        Label for the region within upz and lowz, by default ``None``
-    inpdict: dict, optional
-        Input dictionary containing the object (if it comes
-        from the outside), by default ``None``
+    up : array_like, optional
+        Upper axial coordinates in cm; inconsistent bounds are swapped in place.
+    lo : array_like, optional
+        Lower axial coordinates in cm; must have the same length as ``up``.
+    r : list of str, optional
+        Region names in axial order.
+    labels : list of str, optional
+        Plot labels associated with the regions.
+    inpdict : dict, optional
+        Serialized attributes used instead of the geometric input.
 
     Attributes
     ----------
@@ -1024,14 +1163,25 @@ class AxialCuts:
         String identifying the region within upz and lowz
     labels: list
         Label for the region within upz and lowz.
-    Methods
-    -------
-    mesh1d: Compute nodes according to FRENETIC mesh1d.f90
-
     """
 
     def __init__(self, up=None, lo=None, r=None, labels=None,
                  inpdict=None):
+        """Store and check axial material cuts.
+
+        Parameters
+        ----------
+        up : array_like, optional
+            Upper axial coordinates in cm; inconsistent bounds are swapped in place.
+        lo : array_like, optional
+            Lower axial coordinates in cm; must have the same length as ``up``.
+        r : list of str, optional
+            Region names in axial order.
+        labels : list of str, optional
+            Plot labels associated with the regions.
+        inpdict : dict, optional
+            Serialized attributes used instead of the geometric input.
+        """
         if inpdict is None:
             self._init(up, lo, r, labels)
         else:
@@ -1040,6 +1190,19 @@ class AxialCuts:
     def _init(self, up, lo, r, labels):
         # -- check axial cuts consistency
         # check dimensions
+        """Initialize the geometric attributes from the supplied dimensions.
+
+        Parameters
+        ----------
+        up : array_like
+            Upper axial coordinates in cm; inconsistent bounds are swapped in place.
+        lo : array_like
+            Lower axial coordinates in cm; must have the same length as ``up``.
+        r : list of str
+            Region names in axial order.
+        labels : list of str
+            Plot labels associated with the regions.
+        """
         nelz = len(up)
         if nelz != len(lo):
             raise OSError('Upper and lower axial coordinates number mismatch!')
@@ -1114,5 +1277,6 @@ class AxialCuts:
 
 
 class GeometryError(Exception):
+    """Error raised by Geometry operations."""
     pass
 

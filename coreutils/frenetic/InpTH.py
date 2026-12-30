@@ -1,3 +1,5 @@
+"""Write thermal-hydraulic namelists, boundary histories and power files."""
+
 import io
 import logging
 import numpy as np
@@ -8,12 +10,28 @@ from coreutils.frenetic.frenetic_namelists import FreneticNamelist, FreneticName
 logger = logging.getLogger(__name__)
 
 def _unlink_if_exists(filepath):
+    """Remove an existing output file and log its replacement.
+
+    Parameters
+    ----------
+    filepath : pathlib.Path
+        File to remove if present.
+    """
     if filepath.exists():
         filepath.unlink()
         logger.warning(f'Overwriting file {filepath.name}')
 
 
 def _write_table(filepath, rows):
+    """Write numeric rows using the Fortran formatter.
+
+    Parameters
+    ----------
+    filepath : str or pathlib.Path
+        Output table filename.
+    rows : iterable of iterable
+        Rows to format and write.
+    """
     with io.open(filepath, 'w', newline='\n') as f:
         for row in rows:
             f.write(f'{ff(row)} \n')
@@ -21,12 +39,36 @@ def _write_table(filepath, rows):
 
 def _active_length(core):
     # FIXME check if zPowEnd and zPowStart are defined in TH
+    """Return the total thermal-hydraulic axial length.
+
+    Parameters
+    ----------
+    core : Core
+        Core with TH axial steps or mesh endpoints.
+
+    Returns
+    -------
+    float
+        Active axial length in m.
+    """
     if hasattr(core.TH, "axstep"):
         return float(np.sum(core.TH.axstep))
     return float(core.TH.zmesh[1]-core.TH.zmesh[0])
 
 
 def _axial_steps(core):
+    """Return thermal-hydraulic cell widths, or construct uniform widths.
+
+    Parameters
+    ----------
+    core : Core
+        Core with TH axial steps or mesh settings.
+
+    Returns
+    -------
+    numpy.ndarray
+        One axial width per cell, in m.
+    """
     if hasattr(core.TH, "axstep"):
         return np.asarray(core.TH.axstep, dtype=float)
     n_z = int(core.TH.nVol)
@@ -34,11 +76,18 @@ def _axial_steps(core):
 
 
 def writePowerData(core, path):
-    """
-    Generate TH power input data.
+    """Write prescribed TH power histories and fixed shape factors when present.
 
-    COREutils stores power in W. FRENETIC input is written as linear power
-    in W/m where the selected HeatingType needs spatially distributed values.
+    Parameters
+    ----------
+    core : Core
+        Core object providing geometry and assembly numbering.
+    path : str or pathlib.Path
+        Directory in which generated input files are written.
+
+    Notes
+    -----
+    Internal powers in W are divided by channel length or cell width when linear powers in W/m are required. Fixed shape factors are normalized before writing. If ``core.TH.Power`` is absent or ``None``, no file is written.
     """
     if not hasattr(core.TH, "Power") or core.TH.Power is None:
         return
@@ -84,19 +133,14 @@ def writePowerData(core, path):
 
 
 def writeBCdata(core, path):
-    """
-    Generate TH input data related to cooling zones.
+    """Generate TH input data related to cooling zones.
 
     Parameters
     ----------
     core : :class:`coreutils.core.Core`
         Core object created with Core class.
-    path: pathlib object
+    path : pathlib object
         Path to file
-
-    Returns
-    -------
-    ``None``
     """
     input_files = {'mdot.inp': 'massflowrate', 
                    'tempinl.inp': 'temperature', 
@@ -128,19 +172,14 @@ def writeBCdata(core, path):
 
 
 def makeTHinput(core, path):
-    """
-    Make input.inp file.
+    """Make input.inp file.
 
     Parameters
     ----------
     core : :class:`coreutils.core.Core`
         Core object.
-    path: pathlib object
+    path : pathlib object
         Path to file
-
-    Returns
-    -------
-    ``None``
     """
     frnnml = FreneticNamelist()
     inpname = "input.inp"
@@ -167,19 +206,14 @@ def makeTHinput(core, path):
 
 
 def writeHTdata(core, path):
-    """
-    Generate TH input data.
+    """Generate TH input data.
 
     Parameters
     ----------
     core : :class:`coreutils.core.Core`
         Core object created with Core class.
-    path: pathlib object
+    path : pathlib object
         Path to file
-
-    Returns
-    -------
-    ``None``
     """
     frnnml = FreneticNamelist()
     # FIXME this is a patch, in the future the user should choose these values

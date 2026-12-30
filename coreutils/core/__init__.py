@@ -1,3 +1,5 @@
+"""Core model and geometry interfaces."""
+
 from .Map import Map
 from .Core import Core
 from .NE import NE

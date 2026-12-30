@@ -12,29 +12,23 @@ import pandas as pd
 
 
 def readfeinput(fname, datamap, NG, matrixfmt=False):
-    """
-    Read input FreeFEM++ fespace file.
+    """Read group-wise FreeFEM input on a square assembly grid.
 
     Parameters
     ----------
-    fname : TYPE
-        DESCRIPTION.
-    datamap : TYPE
-        DESCRIPTION.
-    NG : TYPE
-        DESCRIPTION.
-    matrixfmt : TYPE, optional
-        DESCRIPTION, by default False.
-
-    Raises
-    ------
-    OSError
-        DESCRIPTION.
+    fname : str or pathlib.Path
+        Input table with a leading element count.
+    datamap : iterable of str
+        Ordered parameter names; names containing ``scatt`` use NG-by-NG groups.
+    NG : int
+        Number of energy groups.
+    matrixfmt : bool, optional
+        Keep each assembly field as a square matrix when true; otherwise flatten it in C order.
 
     Returns
     -------
-    None.
-
+    dict
+        Group-suffixed parameter names mapped to assembly arrays.
     """
     # TODO: read list of files and convert in dict their content
     lines = []
@@ -100,29 +94,19 @@ def readfeinput(fname, datamap, NG, matrixfmt=False):
 
 
 def readfearray(fname, datamap):
-    """
-    Read input FreeFEM++ fespace file.
+    """Read and flatten a numeric FreeFEM text table.
 
     Parameters
     ----------
-    fname : TYPE
-        DESCRIPTION.
-    datamap : TYPE
-        DESCRIPTION.
-    NG : TYPE
-        DESCRIPTION.
-    matrixfmt : TYPE, optional
-        DESCRIPTION, by default False.
-
-    Raises
-    ------
-    OSError
-        DESCRIPTION.
+    fname : str or pathlib.Path
+        Text file containing numeric values.
+    datamap : object
+        Compatibility argument; currently unused.
 
     Returns
     -------
-    None.
-
+    numpy.ndarray
+        One-dimensional floating-point values in row-major order.
     """
     # TODO: read list of files and convert in dict their content
     lines = []
@@ -139,20 +123,23 @@ def readfearray(fname, datamap):
 
 
 def makesnapshot(parameters, which=None, ismat=False):
-    """
-    Convert parameters dict into numpy array.
+    """Concatenate selected parameter arrays and record their slices.
 
     Parameters
     ----------
-    parameters : TYPE
-        DESCRIPTION.
-    which : TYPE, optional
-        DESCRIPTION, by default None.
+    parameters : dict
+        Parameter names mapped to arrays of equal flattened length.
+    which : iterable of str, optional
+        Names in concatenation order; all keys when omitted.
+    ismat : bool, optional
+        Compatibility argument; two-dimensional inputs are always flattened in C order.
 
     Returns
     -------
-    None.
-
+    data : numpy.ndarray
+        Concatenated one-dimensional snapshot.
+    datamap : dict
+        Parameter names mapped to ``[start, stop]`` half-open index pairs.
     """
     if which is None:
         which = parameters.keys()
@@ -177,20 +164,21 @@ def makesnapshot(parameters, which=None, ismat=False):
 
 
 def rot(v, angle, ismat=True):
-    """
-    Rotate matrix/array v of "angle"-degree.
+    """Rotate each square parameter field clockwise in 90-degree increments.
 
     Parameters
     ----------
-    v : TYPE
-        DESCRIPTION.
-    angle : TYPE
-        DESCRIPTION.
+    v : dict
+        Parameter arrays to rotate; modified and returned in place.
+    angle : float
+        Clockwise angle in degrees, truncated to an integer number of quarter turns.
+    ismat : bool, optional
+        Whether inputs are already matrices. Flattened arrays are reshaped to square matrices when false.
 
     Returns
     -------
-    None.
-
+    dict
+        The input dictionary with rotated matrix values.
     """
     for ik, key in enumerate(v.keys()):
 

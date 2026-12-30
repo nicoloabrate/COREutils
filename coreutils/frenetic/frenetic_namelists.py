@@ -1,3 +1,5 @@
+"""FRENETIC namelist layouts, defaults and keyword metadata."""
+
 import os
 import json
 from numpy import nan
@@ -28,6 +30,7 @@ class FreneticNamelist():
    """
    def __init__(self):
 
+      """Initialize file layouts, keyword defaults and vectorization metadata."""
       self.files = {
                      "common_input.inp": ["PRELIMINARY", "COREGEO", "COMMNUM", "OMP"],
                      "NEinput.inp": ["CONTROL", "MESHNE", "NUMERICS1", "NUMERICS2", "NUMERICS3",
@@ -523,4 +526,5 @@ class FreneticNamelist():
 
 
 class FreneticNamelistError(Exception):
+   """Error raised by FreneticNamelist operations."""
    pass

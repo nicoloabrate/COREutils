@@ -6,6 +6,7 @@ import numpy as np
 
 
 class UnitConversionError(ValueError):
+    """Undefined units or an unsupported unit-conversion pair."""
     pass
 
 
@@ -51,13 +52,36 @@ _UNIT_ALIASES = {
 
 
 def _strip_outer_brackets(unit):
+    """Remove one matching pair of outer square brackets.
+
+    Parameters
+    ----------
+    unit : str
+        Unit string.
+
+    Returns
+    -------
+    str
+        Unit text without enclosing brackets, if present.
+    """
     if unit.startswith("[") and unit.endswith("]"):
         return unit[1:-1]
     return unit
 
 
 def canonical_unit(unit):
-    """Return a compact canonical unit key."""
+    """Normalize unit spelling, aliases and power-density notation.
+
+    Parameters
+    ----------
+    unit : object
+        Unit label converted to text; ``None`` raises ``UnitConversionError``.
+
+    Returns
+    -------
+    str
+        Canonical key. Unknown units are returned in normalized form without validation.
+    """
     if unit is None:
         raise UnitConversionError("Cannot convert values with undefined unit.")
 
@@ -98,15 +122,63 @@ def canonical_unit(unit):
 
 
 def display_unit(unit):
+    """Return display notation for a known unit or the original text otherwise.
+
+    Parameters
+    ----------
+    unit : object
+        Unit label accepted by ``canonical_unit``.
+
+    Returns
+    -------
+    str
+        Display label, with math notation for selected units.
+    """
     return _DISPLAY_UNITS.get(canonical_unit(unit), str(unit))
 
 
 def _linear_convert(values, factor):
+    """Scale values after converting them to a NumPy array.
+
+    Parameters
+    ----------
+    values : array_like
+        Values to scale.
+    factor : float
+        Multiplicative conversion factor.
+
+    Returns
+    -------
+    numpy.ndarray or numpy scalar
+        Scaled values.
+    """
     return np.asarray(values) * factor
 
 
 def convert_units(values, from_unit, to_unit):
-    """Convert values and return ``(converted_values, display_unit)``."""
+    """Convert supported temperature, length, time, power or power-density units.
+
+    Parameters
+    ----------
+    values : array_like
+        Values to convert.
+    from_unit : str
+        Source unit, including supported aliases.
+    to_unit : str
+        Destination unit, including supported aliases.
+
+    Returns
+    -------
+    converted_values : array_like
+        Converted values as a NumPy result; the original object is returned when
+        both unit keys are equal.
+    unit_label : str
+        Display notation for the destination unit.
+
+    Notes
+    -----
+    Supports K/degC, m/cm, s/ms/us, W/MW and W or MW per m3 or cm3. Unsupported pairs raise ``UnitConversionError``.
+    """
     src = canonical_unit(from_unit)
     dst = canonical_unit(to_unit)
 

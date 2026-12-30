@@ -1,3 +1,5 @@
+"""Write neutronics configuration, namelist and group-constant files."""
+
 import io
 import os
 import json
@@ -16,8 +18,7 @@ logger = logging.getLogger(__name__)
 
 def writemacro(core, path, nmix, vel, lambda0, beta0,
                unimap, H5fmt):
-    """
-    Write the input file "macro.nml" for the NE module of FRENETIC.
+    """Write the input file "macro.nml" for the NE module of FRENETIC.
 
     Parameters
     ----------
@@ -33,15 +34,11 @@ def writemacro(core, path, nmix, vel, lambda0, beta0,
         Precursors' families decay constants
     beta0 : ndarray
         Precursors' families physical neutron delayed fraction
-    temperatures : list
-        List of tuples with T fuel and T coolant used to evaluate NE data
     unimap : dict
         Dictionary mapping in which list each universe is located in
         core.NE.MMGClibrary.data.data dict
-
-    Returns
-    -------
-    ``None``
+    H5fmt : int
+        FRENETIC HDF5 layout selector (1 or 2).
     """
     # BUG FIXME TODO
     nGrp = 0
@@ -266,8 +263,7 @@ def writemacro(core, path, nmix, vel, lambda0, beta0,
 
 
 def writeNEdata(core, path, H5fmt, txt, verbose=False, ):
-    """
-    Generate FRENETIC NE module input (HDF5 file or many txt).
+    """Generate FRENETIC NE module input (HDF5 file or many txt).
 
     Parameters
     ----------
@@ -275,18 +271,12 @@ def writeNEdata(core, path, H5fmt, txt, verbose=False, ):
         Core object created with Core class
     path : pathlib object
         Path to file
+    H5fmt : int
+        FRENETIC HDF5 layout selector (1 or 2).
+    txt : bool
+        Also write group constants as text files.
     verbose : bool, optional
-        Set to ``True`` in order to print also capture, nu_fiss and scattering
-        production data, by default ``False``
-    inf : bool, optional
-        Set to ``False`` to get B1 Serpent calculation mode for the
-        multi-group constants, by default ``True``
-    txtfmt : bool, optional
-        Set to ``True`` to print data also in .txt format, by default ``False``
-
-    Returns
-    -------
-    ``None``
+        Also export the reduced absorption cross section ``Sigma_rabs``.
     """
     # --- define list of output filenames
     if core.NE.MGClibrary.use_nxn:
@@ -533,20 +523,14 @@ def writeNEdata(core, path, H5fmt, txt, verbose=False, ):
 
 
 def writeConfig(core, path):
-    """
-    Write config.inp file.
+    """Write config.inp file.
 
     Parameters
     ----------
     core : obj
         Core object created with Core class.
-    path: pathlib object
+    path : pathlib object
         Path to file
-
-    Returns
-    -------
-    ``None``
-
     """
     inpname = 'config.inp'
     filepath = path.joinpath(inpname)
@@ -660,22 +644,16 @@ def writeConfig(core, path):
 
 
 def makeNEinput(core, path, H5fmt=2):
-    """
-    Make input.inp file.
+    """Make input.inp file.
 
     Parameters
     ----------
     core : obj
         Core object created with Core class
-    path: pathlib object
+    path : pathlib object
         Path to file
-    template : str, optional
-        File path where the template file is located, by default ``None``.
-        In this case, the default template is used
-
-    Returns
-    -------
-    ``None``
+    H5fmt : int
+        FRENETIC HDF5 layout selector (1 or 2).
     """
     if H5fmt is False:
         H5fmt = 1
@@ -725,8 +703,7 @@ def makeNEinput(core, path, H5fmt=2):
 
 
 def mysavetxt(fname, x, path, fmt="%.6e", delimiter=' '):
-    """
-    Write file in txt format.
+    """Write file in txt format.
 
     Parameters
     ----------
@@ -734,15 +711,12 @@ def mysavetxt(fname, x, path, fmt="%.6e", delimiter=' '):
         File name.
     x : ndarray
         Data to be written in txt.
+    path : pathlib.Path
+        Output directory for the file.
     fmt : str, optional
         Data output format, by default "%.6e".
     delimiter : str, optional
         Delimiter between data, by default ' '.
-
-    Returns
-    -------
-    None.
-
     """
     fname = fname+".txt"  # add file extension
     fname = path.joinpath("NEinputdata").joinpath(fname)

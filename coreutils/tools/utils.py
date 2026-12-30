@@ -1,3 +1,5 @@
+"""Logging, formatting and dictionary helpers."""
+
 import os
 import json
 import git
@@ -25,16 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 def write_log_header():
-    """Write .log file header with info for reproducibility.
-
-    Parameters
-    ----------
-    ``None``
-
-    Returns
-    -------
-    ``None``
-    """
+    """Append host, user, timestamp and Git revision information to ``coreutils.log``."""
     # datetime object containing current date and time
     sep = "".join(['-']*90)
     now = datetime.now()
@@ -59,12 +52,8 @@ def write_coreutils_msg(msg):
 
     Parameters
     ----------
-    msg: str
+    msg : str
         Message written in the .log file.
-
-    Returns
-    -------
-    ``None``
     """
     sep = "".join(['-']*90)
     with open("coreutils.log", "a") as f:
@@ -75,6 +64,28 @@ def write_coreutils_msg(msg):
 
 def uncformat(data, std, fmtn=".5e", fmts=None):
 
+    """Format values and their standard deviations using the plus/minus symbol.
+
+    Parameters
+    ----------
+    data : sequence of float
+        Nominal values.
+    std : sequence of float
+        Standard deviations; must have the same length as ``data``.
+    fmtn : str, optional
+        Python format specification for nominal values; defaults to ``.5e``.
+    fmts : str, optional
+        Format specification for uncertainties; defaults to ``fmtn``. A percent sign scales uncertainties by 100 and appends ``%``.
+
+    Returns
+    -------
+    list of str
+        Formatted value/uncertainty pairs.
+
+    Notes
+    -----
+    Although the body contains a branch for uncertainty objects, ``std=None`` currently fails at the initial length check.
+    """
     if len(data) != len(std):
         raise ValueError("Data and std dimension mismatch!")
 
@@ -114,20 +125,20 @@ def uncformat(data, std, fmtn=".5e", fmts=None):
 
 
 def fortranformatter(value, multiplier=None):
-    """
-    Convert python format to Fortran-wise format.
+    """Convert python format to Fortran-wise format.
 
     Parameters
     ----------
     value : type
         Value to be converted. It could be ``list``, ``int``,
         ``float``, ``str``.
+    multiplier : list or numpy.ndarray, optional
+        Repeat counts paired with iterable values using Fortran ``count*value`` notation; ignored for scalar values.
 
     Returns
     -------
     str
         Output string.
-
     """
     if isinstance(value, _int_types):
         return f"{value:d}"
@@ -155,7 +166,15 @@ def fortranformatter(value, multiplier=None):
 
 class MyDict(OrderedDict):
 
+    """Ordered dictionary supporting reversal of unique key/value pairs."""
     def reverse(self):
+        """Return a plain dictionary with keys and values exchanged.
+
+        Returns
+        -------
+        dict
+            Values mapped to their original keys; raises ``OSError`` for duplicate values.
+        """
         if len(set(self.values())) != len(self.values()):
             raise OSError("Cannot reverse dict, values not unique!")
         return dict(zip(self.values(), self.keys()))
@@ -168,6 +187,11 @@ def lowcasedict(inpdict):
     ----------
     inpdict : dict
         Input dictionary
+
+    Returns
+    -------
+    dict
+        A new dictionary with lower-case keys and the original values.
 
     Raises
     ------
@@ -189,6 +213,11 @@ def uppcasedict(inpdict):
     inpdict : dict
         Input dictionary
 
+    Returns
+    -------
+    dict
+        A new dictionary with upper-case keys and the original values.
+
     Raises
     ------
     OSError:
@@ -202,4 +231,5 @@ def uppcasedict(inpdict):
 
 
 class InputGeneratorError(Exception):
+    """Error raised by InputGenerator operations."""
     pass

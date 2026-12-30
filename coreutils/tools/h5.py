@@ -30,15 +30,9 @@ logger = logging.getLogger(__name__)
 
 
 class read():
-    """
-    Class that reads a .hdf5/.h5 file and stores it into an object.
-
-    h5filepath : pathlib object
-        HDF5 file name that is parsed.
-    """
+    """Read HDF5 groups and datasets into Python attributes."""
     def __init__(self, h5filepath, metadata=True):
-        """
-        Read .hdf5/.h5 formatted files and store in object.
+        """Read .hdf5/.h5 formatted files and store in object.
 
         Parameters
         ----------
@@ -47,10 +41,6 @@ class read():
         metadata : bool, optional
             bool to choose if metadata are parsed or ignored, by default
             ``True``.
-
-        Returns
-        -------
-        ``None``
         """
         # open hdf5 file
         fh5 = h5py.File(h5filepath, "r")
@@ -105,22 +95,22 @@ class read():
         self.h5filepath = h5filepath
 
     def _h52py(item, pytype=None, keytype=None):
-        """
-        Convert item from HDF5 file to the closest Python-3 type.
+        """Convert item from HDF5 file to the closest Python-3 type.
 
         Parameters
         ----------
-        item : string, int, float, numpy.array, dict, list
-            Dataset/subgroup read from HDF5 file.
+        item : h5py.Dataset or h5py.Group or scalar
+            HDF5 item or scalar attribute to convert.
         pytype : type
             Python type assigned as attribute to the Dataset/subgroup. Default
             is ``None`` if the attribute does not exist.
+        keytype : str or type, optional
+            Stored Python key type used for nested dictionary reconstruction.
 
         Returns
         -------
-        val : int
-            Item converted in Python type (str, int, float, numpy.array, dict,
-            list).
+        object
+            Converted scalar, array, collection or ``None``, according to stored type metadata.
         """
         if pytype is None:
             try:
@@ -205,13 +195,16 @@ class read():
         return val
 
     def _h52dict(path, keytype=None, dicttype=None):
-        """
-        Convert group/subgroup/dataset to dictionaries.
+        """Convert group/subgroup/dataset to dictionaries.
 
         Parameters
         ----------
-        path : str
-            Path to dataset in the HDF5 file.
+        path : h5py.Group
+            Open HDF5 group to traverse.
+        keytype : str or type, optional
+            Stored key type, retained for recursive conversion.
+        dicttype : str, optional
+            Use an ordered mapping when equal to ``OrderedDict``.
 
         Returns
         -------
@@ -248,15 +241,14 @@ class read():
         return dic
 
     def _attrs2dict(path):
-        """
-        Parse attributes from group/subgroup/dataset.
+        """Parse attributes from group/subgroup/dataset.
 
         Convert group/subgroup/dataset to dictionaries.
 
         Parameters
         ----------
-        path : str
-            Path to dataset in the HDF5 file.
+        path : h5py.Group or h5py.Dataset
+            Open HDF5 object whose attributes are converted.
 
         Returns
         -------
@@ -272,10 +264,10 @@ class read():
 
 class write():
 
+    """Serialize Python objects and collections to an HDF5 file."""
     def __init__(self, obj, groupname, h5filepath, attributes=None, chunks=True,
                  compression=True, overwrite=True, skip=None):
-        """
-        Write object in .h5 format.
+        """Write object in .h5 format.
 
         Parameters
         ----------
@@ -283,21 +275,19 @@ class write():
             class object to be saved in HDF5.
         groupname : str or iterable
             Group name(s).
-        h5filepath : pathlib object
-            Path to output HDF5 file.
+        h5filepath : pathlib.Path
+            Destination HDF5 path; use a new path because the existing-path removal branch is not suitable for regular files.
         attributes : dict
             Dictionary attributes that can be assigned for further description
             (default is ``None``).
         chunks : bool, optional
-            Flag to save HDF5 in chunks.
+            Compatibility argument; currently unused. Numeric arrays are always chunked.
         compression : bool, optional
-            Flag to save compressed HDF5.
+            Compatibility argument; currently unused. Numeric arrays use gzip compression.
         overwrite : bool, optional
-            Flag to overwrite HDF5, by default ``True``.
-
-        Returns
-        -------
-        ``None``
+            Compatibility argument; currently unused in the existing-path check.
+        skip : list of str, optional
+            Keys or dotted subkeys omitted during recursive serialization; may be modified in place.
         """
         # --- open hdf5 file
         if h5filepath.exists():
@@ -345,17 +335,20 @@ class write():
         self.fh5.close()
 
     def dict2h5(fh5, grp, dic, attributes=None, skip=None):
-        """
-        Recursively write dict to HDF5 format.
+        """Recursively write dict to HDF5 format.
 
         Parameters
         ----------
-        h5id : str
-            HDF5 file object.
-        path : str
-            Group name inside HDF5 file.
+        fh5 : h5py.File or h5py.Group
+            Open HDF5 file or group receiving the dictionary.
+        grp : str
+            Group path to populate.
         dic : dict
             Dictionary to be saved in HDF5 format.
+        attributes : dict, optional
+            Extra HDF5 attributes to attach to the written data.
+        skip : list of str, optional
+            Keys or dotted subkeys to omit; traversal may update this list in place.
 
         Raises
         ------
@@ -363,11 +356,6 @@ class write():
             If the dict contains types different from ndarray, int64, float64,
             bytes, int, string, list or dict, the method raises the error
             "Cannot save XXX type with dict2h5".
-
-        Returns
-        -------
-        ``None``.
-
         """
         grptype = type(grp)
         grp = str(grp) if not isinstance(grp, str) else grp
@@ -411,6 +399,23 @@ class write():
 
     def iterable2h5(fh5, dataname, iterable, attrs=None, grp=None, skip=None):
 
+        """Write an iterable as a dataset or a group of serialized objects.
+
+        Parameters
+        ----------
+        fh5 : h5py.File or h5py.Group
+            Open HDF5 handle receiving the data.
+        dataname : str or object
+            Dataset or subgroup name, converted to a string.
+        iterable : list or tuple or numpy.ndarray
+            Values to serialize; object arrays are written recursively.
+        attrs : dict, optional
+            Extra attributes attached to the receiving HDF5 handle.
+        grp : str, optional
+            Subgroup created before writing the iterable.
+        skip : list of str, optional
+            Keys or dotted subkeys to omit; traversal may update this list in place.
+        """
         if isinstance(iterable, (list, tuple)):
             iterable = asarray(iterable)
         # --- store iterable
@@ -492,10 +497,9 @@ class write():
         skip : iterable, optional
             list of sub-items to be skipped, by default `None`
 
-        Raises
-        ------
-        ValueError
-            _description_
+        Notes
+        -----
+        Nested collections and objects are written recursively; stored attributes record the Python value and key types.
         """
         # --- float and int
         if isinstance(item, (*_int_types, *_float_types, bytes)):

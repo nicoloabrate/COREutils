@@ -1,3 +1,5 @@
+"""Unfold symmetric reactor-core sectors into complete assembly maps."""
+
 import numpy as np
 from copy import deepcopy
 import logging
@@ -21,18 +23,19 @@ class UnfoldCore:
     """
 
     def __init__(self, inpge, rotangle, regionsdict):
-        """
-        Initialise the class.
+        """Initialise the class.
 
         Parameters
         ----------
-        inpge: str
+        inpge : str
             Path of the input file containing the geometry arrangement of the
             core
-        rotangle: float
+        rotangle : float
             rotation angle over which the arrangement is symmetrically rotated.
             The rotation angle should be passed in degree (only 0,60,45,90,180
             values are allowed). With rotangle=0 no rotation occurs.
+        regionsdict : dict
+            Assembly labels mapped to integer region identifiers.
 
         Raises
         ------
@@ -40,10 +43,6 @@ class UnfoldCore:
             File %s not found
             Negative values are not allowed in input!
             The lattice should be squared! Check input file
-
-        Returns
-        -------
-        ``None``
         """
         try:
             coremap = np.loadtxt(inpge, unpack=False, dtype=str, comments='%')
@@ -109,14 +108,14 @@ class UnfoldCore:
 
     @staticmethod
     def rot45(coremap, N):  # square geometry
-        """Perform a counterclockwise 45° rotation.
+        """Unfold a 45-degree square-core sector into a complete core map.
 
         Parameters
         ----------
-        coremap: np.array[int]
+        coremap : np.array[int]
             2D array representing a 45° portion of the reactor core
-        N: int
-            number of nonzero elements in the file
+        N : int
+            Side length of the square input map.
 
         Returns
         -------
@@ -136,15 +135,12 @@ class UnfoldCore:
 
     @staticmethod
     def rot60(coremap):  # hexagonal geometry
-        """
-        Perform a counterclockwise 60° rotation.
+        """Unfold a 60-degree hexagonal-core sector into a complete core map.
 
         Parameters
         ----------
-        coremap: array[int]
+        coremap : array[int]
             2D array representing a 60° portion of the reactor core
-        N: int
-            number of nonzero elements in the file
 
         Returns
         -------
@@ -224,15 +220,14 @@ class UnfoldCore:
 
     @staticmethod
     def rot90(coremap, N):  # square geometry
-        """
-        Perform a counterclockwise 90° rotation.
+        """Unfold a 90-degree square-core sector into a complete core map.
 
         Parameters
         ----------
-        coremap: array[int]
+        coremap : array[int]
             2D array representing a 90° portion of the reactor core
-        N: int
-            number of nonzero elements in the file
+        N : int
+            Side length of the square input map.
 
         Returns
         -------
@@ -254,15 +249,14 @@ class UnfoldCore:
 
     @staticmethod
     def rot180(coremap, N):  # square geometry
-        """
-        Perform a counterclockwise 180° rotation.
+        """Unfold a 180-degree square-core sector into a complete core map.
 
         Parameters
         ----------
-        coremap: array[int]
+        coremap : array[int]
             2D array representing a 180° portion of the reactor core
-        N: int
-            number of nonzero elements in the file
+        N : int
+            Side length of the square input map.
 
         Returns
         -------

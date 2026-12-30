@@ -1,10 +1,4 @@
-"""
-Author: N. Abrate.
-
-File: postprocess.py
-
-Description: Class to plot data from Serpent calculations.
-"""
+"""Plot radial core maps, axial neutronics geometry and one-dimensional slabs."""
 import numpy as np
 import math
 import logging
@@ -48,8 +42,7 @@ def AxialGeomPlot(core, which, time=0, label=False, assembly_name=False,
                   color_dict=None,
                   zcuts=False, title=None, scale=1, floating=False,
                   legend=False, seed=None, showhomog=False, **kwargs):
-    """
-    Plot core geometry on the x-z or y-z plane for NEutronics configuration.
+    """Plot core geometry on the x-z or y-z plane for NEutronics configuration.
 
     Parameters
     ----------
@@ -60,23 +53,25 @@ def AxialGeomPlot(core, which, time=0, label=False, assembly_name=False,
         convention (Serpent, FRENETIC, ...).
     time : float, optional
         Time instant when core configuration is plotted, by default 0.
-    whichconf : str, optional
-        Configuration to be plotted (NEutronics, THermal-hydraulics or
-        Cooling Zones). Defaulit is "NE.config".
     label : bool, optional
         Assembly labels, by default ``False``.
-    dictname : dict, optional
-        Dictionary with user defined labels, by default ``None``.
+    assembly_name : bool, optional
+        Include assembly type names in the plot.
     figname : str, optional
         Name to save the figure in .png format, by default ``None``.
     fren : bool, optional
         Boolean for FRENETIC numeration, by default ``False``.
+    asstype : bool, optional
+        Use assembly types instead of individual assembly numbers.
+    style : str, optional
+        Matplotlib style sheet name or path.
     splitz : bool, optional
         Boolean for plotting user-defined nodal cuts stored in ``Core`` object.
         Default is ``False``.
+    color_dict : dict, optional
+        Region labels mapped to colors.
     zcuts : bool, optional
-        Boolean for plotting user-defined cuts stored in ``Core`` object.
-        Default is ``None``.
+        Draw coarse axial cuts; defaults to false.
     title : str, optional
         Plot title, by default ``None``.
     scale : float, optional
@@ -88,17 +83,12 @@ def AxialGeomPlot(core, which, time=0, label=False, assembly_name=False,
     legend : bool, optional
         Legend flag. If ``True``, the legend is plotted, by default
         ``False``.
-    **kwargs :
-        KeyWord optional arguments for plotting.
-
-    Raises
-    ------
-    ``None``
-
-    Returns
-    -------
-    ``None``
-
+    seed : int, optional
+        Compatibility argument; currently unused.
+    showhomog : bool, optional
+        Plot homogenized coarse regions when the axial configuration is homogenized.
+    **kwargs : dict
+        Additional keyword arguments forwarded to the plotting routine.
     """
     if showhomog:
         if not core.NE.AxialConfig.homogenised:
@@ -328,61 +318,86 @@ def RadialMap(core, tallies=None, z=0, time=0, pre=0, gro=0, grp=0,
               loglog=None, logx=None, logy=None, title=None,
               scale=1, fmt=None, fmt_cbar=None, txtcol='k', # numbers=False,
               cbar=True, **kwargs):
-    """
-    Plot something (geometry, input/output data) on the x-y plane.
+    """Plot geometry or one scalar tally per assembly on the transverse plane.
 
     Parameters
     ----------
-    label : TYPE, optional
-        DESCRIPTION, by default False.
-    figname : TYPE, optional
-        DESCRIPTION, by default None.
-    fren : TYPE, optional
-        DESCRIPTION, by default False.
-    which : TYPE, optional
-        DESCRIPTION, by default None.
-    what : TYPE, optional
-        DESCRIPTION, by default None.
-    fill : TYPE, optional
-        DESCRIPTION, by default True.
-    axes : TYPE, optional
-        DESCRIPTION, by default None.
-    cmap : TYPE, optional
-        DESCRIPTION, by default 'Spectral_r'.
-    thresh : TYPE, optional
-        DESCRIPTION, by default None.
-    cbarLabel : TYPE, optional
-        DESCRIPTION, by default None.
-    xlabel : TYPE, optional
-        DESCRIPTION, by default None.
-    ylabel : TYPE, optional
-        DESCRIPTION, by default None.
-    loglog : TYPE, optional
-        DESCRIPTION, by default None.
-    logx : TYPE, optional
-        DESCRIPTION, by default None.
-    logy : TYPE, optional
-        DESCRIPTION, by default None.
-    title : TYPE, optional
-        DESCRIPTION, by default None.
-    scale : TYPE, optional
-        DESCRIPTION, by default 1.
-    fmt : TYPE, optional
-        DESCRIPTION, by default "%.2f".
-    **kwargs : TYPE
-        DESCRIPTION.
-
-    Raises
-    ------
-    IndexError
-        DESCRIPTION.
-    TypeError
-        DESCRIPTION.
-
-    Returns
-    -------
-    None.
-
+    core : Core
+        Core providing assembly coordinates, numbering and configurations.
+    tallies : numpy.ndarray, optional
+        One-dimensional assembly data; omitted to plot assembly types.
+    z : object, optional
+        Compatibility argument; currently unused.
+    time : float, optional
+        Configuration time in seconds; defaults to zero.
+    pre : object, optional
+        Compatibility argument; currently unused.
+    gro : object, optional
+        Compatibility argument; currently unused.
+    grp : object, optional
+        Compatibility argument; currently unused.
+    label : bool, optional
+        Whether to annotate plotted assemblies or profiles.
+    figname : str, optional
+        Output figure filename; no figure is saved when omitted.
+    which : list of int, optional
+        Assembly numbers to include; all mapped assemblies when omitted.
+    fren : bool, optional
+        Interpret ``which`` using FRENETIC numbering.
+    whichconf : str, optional
+        Configuration family: ``NE``, ``HT``, ``BC`` or ``Geometry``.
+    asstype : bool, optional
+        Annotate or group assemblies by type rather than individual number.
+    dictname : dict, optional
+        Custom assembly-type labels.
+    colors_dict : dict, optional
+        Assembly-type identifiers mapped to colors.
+    vmin : float, optional
+        Lower limit of the color scale.
+    vmax : float, optional
+        Upper limit of the color scale.
+    legend : bool, optional
+        Whether to display a legend.
+    fill : bool, optional
+        Whether to use filled geometry patches.
+    style : str, optional
+        Matplotlib style sheet name or path.
+    axes : matplotlib.axes.Axes, optional
+        Axes to draw on; creates axes when omitted.
+    cmap : str, optional
+        Colormap for numeric tallies; defaults to ``Spectral_r``.
+    thresh : float, optional
+        Exclude values below this threshold.
+    fontsize : float, optional
+        Font size of assembly annotations.
+    cbarfontsize : float, optional
+        Colorbar tick and label font size.
+    cbarLabel : str, optional
+        Colorbar label; defaults to ``data`` when omitted.
+    xlabel : str, optional
+        Label for the horizontal axis.
+    ylabel : str, optional
+        Label for the vertical axis.
+    loglog : bool, optional
+        Use logarithmic axis scaling via ``formatPlot``.
+    logx : bool, optional
+        Use logarithmic horizontal-axis scaling.
+    logy : bool, optional
+        Use logarithmic vertical-axis scaling.
+    title : str, optional
+        Figure title.
+    scale : float, optional
+        Scale assembly coordinates and dimensions.
+    fmt : str, optional
+        Numeric format for assembly annotations.
+    fmt_cbar : str, optional
+        Colorbar tick format; falls back to ``fmt``.
+    txtcol : str, optional
+        Text color for assembly annotations.
+    cbar : bool, optional
+        Whether to draw a colorbar for numeric tallies.
+    **kwargs : dict
+        Additional keyword arguments forwarded to the plotting routine.
     """
     if hasattr(core, "FreneticNamelist"):
         isSym = core.FreneticNamelist["PRELIMINARY"]["isSym"]
@@ -672,7 +687,25 @@ def RadialMap(core, tallies=None, z=0, time=0, pre=0, gro=0, grp=0,
 
 
 def SlabPlot(core, time=0, ax=None, xlabel=None, figname=None, ncols=None, style='axgeom.mplstyle'):
-    """Plot regions in config (NOT IN CUTS OBJECT)."""
+    """Plot axial regions from the selected one-dimensional neutronics configuration.
+
+    Parameters
+    ----------
+    core : Core
+        Core object providing geometry and assembly numbering.
+    time : float, optional
+        Configuration time in seconds.
+    ax : matplotlib.axes.Axes, optional
+        Axes to draw on; uses the current axes when omitted.
+    xlabel : str, optional
+        Compatibility argument; currently unused.
+    figname : str, optional
+        Output figure filename; no figure is saved when omitted.
+    ncols : int, optional
+        Number of legend columns, selected automatically when omitted.
+    style : str, optional
+        Matplotlib style sheet name or path.
+    """
     if style == 'axgeom.mplstyle':
         pwd = Path(__file__).parent
         axgesty = str(Path.joinpath(pwd, style))
@@ -730,6 +763,18 @@ def SlabPlot(core, time=0, ax=None, xlabel=None, figname=None, ncols=None, style
 
 def isDark(color):
     # taken from https://stackoverflow.com/questions/22603510/is-this-possible-to-detect-a-colour-is-a-light-or-dark-colour
+    """Classify a Matplotlib color by weighted RGB brightness.
+
+    Parameters
+    ----------
+    color : str or tuple
+        Color specification accepted by ``matplotlib.colors.to_rgb``.
+
+    Returns
+    -------
+    bool
+        Whether weighted brightness is at most 127.5 on a 0-255 scale.
+    """
     [r,g,b] = colors.to_rgb(color)
     r, g, b = r*255, g*255, b*255
     hsp = math.sqrt(0.299 * (r * r) + 0.587 * (g * g) + 0.114 * (b * b))
@@ -740,9 +785,17 @@ def isDark(color):
 
 
 def _patches_data_bbox(patches):
-    """
-    Return exact data-space bounds of a list of matplotlib patches.
-    Works for RegularPolygon, Rectangle, etc.
+    """Return the combined bounds of patch paths in data coordinates.
+
+    Parameters
+    ----------
+    patches : iterable of matplotlib.patches.Patch
+        Patches whose path vertices and patch transforms define the bounds.
+
+    Returns
+    -------
+    tuple of float
+        ``(xmin, xmax, ymin, ymax)``; bounds remain infinite for an empty iterable.
     """
     xmin, ymin = np.inf, np.inf
     xmax, ymax = -np.inf, -np.inf

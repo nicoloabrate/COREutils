@@ -1,3 +1,5 @@
+"""Assemble FRENETIC case directories and namelist input."""
+
 import io
 import os
 import json
@@ -40,6 +42,11 @@ def fillFreneticNamelist(core):
     core : :class:`coreutils.core.Core`
         Object storing the information needed to fill the missing
         keys.
+
+    Returns
+    -------
+    dict
+        Completed keyword mapping organized by FRENETIC namelist and HA type.
 
     Raises
     ------
@@ -384,8 +391,7 @@ def fillFreneticNamelist(core):
 
 
 def inpgen(core, jsonpath):
-    """
-    Make FRENETIC NE/TH files if the required data are in core object.
+    """Make FRENETIC NE/TH files if the required data are in core object.
 
     Parameters
     ----------
@@ -393,10 +399,6 @@ def inpgen(core, jsonpath):
         Core object created with Core class.
     jsonpath : str
         Absolute path of the ``.json`` input file.
-
-    Returns
-    -------
-    ``None``
     """
     # --- Prepare FRENETIC input case tree
     logger.info(f"{''.join(['-']*50)}")
@@ -808,17 +810,14 @@ def auxTH(core, AUXpathTH):
 
 
 def makecommoninput(core, path):
-    """
-    Make common_input.inp file.
+    """Make common_input.inp file.
 
     Parameters
     ----------
     core : :class:`coreutils.core.Core`
         Core object created with Core class.
-
-    Returns
-    -------
-    ``None``
+    path : str or pathlib.Path
+        Directory in which generated input files are written.
     """
     frnnml = FreneticNamelist()
     filepath = Path(path).joinpath('common_input.inp')

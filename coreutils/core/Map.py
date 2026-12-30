@@ -1,3 +1,5 @@
+"""Core-sector mapping, assembly numbering and center coordinates."""
+
 import logging
 import numpy as np
 import itertools as it
@@ -7,61 +9,85 @@ from coreutils.core.UnfoldCore import UnfoldCore
 logger = logging.getLogger(__name__)
 
 class Map:
-    """
-    Build the nuclear reactor core geometry map defined in a file.
+    """Map core assembly types, numbering conventions and center coordinates.
 
     Parameters
     ----------
-    geinp: str or np.array
-        If ``str`` it is the <Path/filename> of the input file containing the
-        geometry arrangement of the core, if ``np.array`` the geometry
-        arrangement is already defined by the user.
-    rotangle: int
-        rotation angle over which the arrangement is symmetrically rotated.
-        The rotation angle should be passed in degree (only 0,60,45,90,180
-        values are allowed). With rotangle=0 no rotation occurs.
-    Geom : ``Geometry``
-        Geometry object.
-    regionsdict: dict
-    inp: np.array
-        2D array representing the reactor core sector defined in input.
-        The entries represent the assembly types.
-    inpdict: dict
-        Input dictionary, by default ``False``
-
+    geinp : str or numpy.ndarray, optional
+        Core-layout filename or unfolded two-dimensional type map.
+    rotangle : int, optional
+        Sector angle in degrees; zero denotes a full-core input.
+    Geom : AssemblyGeometry, optional
+        Transverse assembly geometry used for coordinates and numbering.
+    regionsdict : dict, optional
+        Assembly names mapped to integer type identifiers when reading a file.
+    inp : numpy.ndarray, optional
+        Original sector map, required when ``geinp`` is already unfolded.
+    inpdict : dict, optional
+        Serialized map attributes; bypasses construction when supplied.
 
     Attributes
     ----------
-    inp: np.array
-        2D array representing the reactor core sector defined in input.
-        The entries represent the assembly types.
-    type: np.array
-        The geometry arrangement of the core.
-    rotation_angle: int
-        Rotation angle employed to unfold the input geometry
-    Nx: int
-        Number of assemblies along x
-    Ny: int
-        Number of assemblies along y
-    fren2serp: dict
-        Dictionary mapping the assemblies according to the FRENETIC numeration 
-        to the one employed by Serpent 2.
-    serp2fren: dict
-        Dictionary mapping the assemblies according to the Serpent 2 numeration 
-        to the one employed by FRENETIC.
-    serpcentermap: dict
-        Dictionary mapping assembly number to its center coordinates.
-
+    inp : numpy.ndarray
+        Original two-dimensional sector or full-core type map.
+    type : numpy.ndarray
+        Unfolded two-dimensional assembly-type map.
+    sector : numpy.ndarray
+        Sector used for hexagonal numbering.
+    rotation_angle : int
+        Input sector angle in degrees.
+    Nx : int
+        Number of rows of the type map.
+    Ny : int
+        Number of columns of the type map.
+    fren2serp : dict
+        One-based FRENETIC assembly numbers mapped to one-based Serpent numbers.
+    serp2fren : collections.OrderedDict
+        One-based Serpent assembly numbers mapped to one-based FRENETIC numbers.
+    serpcentermap : dict
+        Serpent assembly numbers mapped to (x, y) center coordinates in cm.
     """
 
     def __init__(self, geinp=None, rotangle=None, Geom=None,
                  regionsdict=None, inp=None, inpdict=None):
+        """Build assembly maps and coordinates, or restore a serialized map.
+
+        Parameters
+        ----------
+        geinp : str or numpy.ndarray, optional
+            Core-layout filename or unfolded two-dimensional type map.
+        rotangle : int, optional
+            Sector angle in degrees; zero denotes a full-core input.
+        Geom : AssemblyGeometry, optional
+            Transverse assembly geometry used for coordinates and numbering.
+        regionsdict : dict, optional
+            Assembly names mapped to integer type identifiers when reading a file.
+        inp : numpy.ndarray, optional
+            Original sector map, required when ``geinp`` is already unfolded.
+        inpdict : dict, optional
+            Serialized map attributes; bypasses construction when supplied.
+        """
         if inpdict is None:
             self._init(geinp, rotangle, Geom, regionsdict, inp)
         else:
             self._from_dict(inpdict)
 
     def _init(self, geinp, rotangle, Geom, regionsdict, inp):
+        """Unfold the geometry and construct numbering and center maps.
+
+        Parameters
+        ----------
+        geinp : str or numpy.ndarray
+            Core-layout filename or unfolded two-dimensional type map.
+        rotangle : int
+            Sector angle in degrees; zero denotes a full-core input.
+        Geom : AssemblyGeometry
+            Transverse assembly geometry used for coordinates and numbering.
+        regionsdict : dict
+            Assembly names mapped to integer type identifiers when reading a file.
+        inp : numpy.ndarray
+            Original sector map, required when ``geinp`` is already unfolded.
+        """
         if isinstance(geinp, str):
             rotangle = int(rotangle)
             core = UnfoldCore(geinp, rotangle, regionsdict)
@@ -142,9 +168,14 @@ class Map:
 
         Parameters
         ----------
-        sext: int
+        sext : int
             Sextant number. The first sextant is obtained drawing an angle of 60 degrees in the quadrant x>0, y>0. Then the
             others are obtained moving counter-clockwise.
+
+        Returns
+        -------
+        assemblies : list of int
+            FRENETIC assembly numbers in the sextant, including central assembly 1.
         """
         Nass = len((self.serpcentermap))
         nSAs = int(Nass/6)
@@ -166,17 +197,16 @@ class Map:
 
     def __findcenters(self, Geom):
         """Compute x and y coordinates of the centers of each assembly.
-        
+
         Parameters
         ----------
-        Geom: ``AssemblyGeometry``
+        Geom : ``AssemblyGeometry``
             Geometry object.
 
         Returns
         -------
         coord: tuple
             Tuple of x and y coordinates of the centers of each assembly.
-
         """
 
         # define assemblies characteristics
@@ -255,14 +285,13 @@ class Map:
 
         Parameters
         ----------
-        Geom: ``AssemblyGeometry``
+        Geom : ``AssemblyGeometry``
             Assembly radial geometry object.
 
         Returns
         -------
         serpmap : np.array
             Array with assembly numbers
-
         """
         # define assemblies characteristics
         Nx, Ny = np.shape(self.type)
@@ -287,16 +316,10 @@ class Map:
     def __drawfrenmap(self):
         """Define the core map according to FRENETIC code ordering.
 
-        Parameters
-        ----------
-        Geom: ``AssemblyGeometry``
-            Assembly radial geometry object.
-
         Returns
         -------
         frenmap : np.array
             Array with assembly numbers
-
         """
         # check on geometry
         if self.rotation_angle != 60 and self.rotation_angle != 0:
@@ -443,4 +466,5 @@ class Map:
 
 
 class MapError(Exception):
+    """Error raised by Map operations."""
     pass

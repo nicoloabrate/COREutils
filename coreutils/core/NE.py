@@ -1,3 +1,5 @@
+"""Neutronics configurations and parameter-dependent multi-group libraries."""
+
 import os
 import re
 import sys
@@ -45,37 +47,41 @@ multi_material_readers = ["serpent", "scone"]
 n_digits_max = 14
 
 class NE:
-    """
-    Define NE core configurations.
+    """Store neutronics assembly maps, axial regions and multi-group library data.
 
     Attributes
     ----------
+    assemblytypes : MyDict
+        Integer assembly-type identifiers mapped to names.
+    config : dict
+        Assembly-type maps indexed by configuration time in seconds.
+    time : list of float
+        Times at which the configuration changes.
+    regions : MyDict
+        Material-region identifiers mapped to names.
     labels : dict
-        Dictionary with regions names and strings for plot labelling.
-    assemblytypes : dict
-        Ordered dictionary with names of assembly NE types.
-    Map : obj
-        Object mapping the core assemblies with the different numerations.
-    AxialConfig : obj
-        Axial regions defined for NE purposes.
-    data : obj
-        NE data (multi-group constants) for each region defined in input.
-        Neutronics configurations according to time.
-    time : list
-        Neutronics time instants when configuration changes.
-
-    Methods
-    -------
-    replace :
-        Replace assemblies with user-defined new or existing type.
-    perturb :
-        Replace assemblies with user-defined new or existing type.
-    translate :
-        Replace assemblies with user-defined new or existing type.
+        Region names mapped to plot labels.
+    AxialConfig : AxialConfig
+        Axial material regions, mesh and homogenisation maps for non-2D cases.
+    MGClibrary : MGClibrary
+        Parameter-dependent material constants, when library input is supplied.
+    NEtoGE : dict
+        Neutronics assembly names mapped to geometric assembly definitions.
     """
 
     def __init__(self, NEargs=None, CI=None, inpdict=None):
 
+        """Build neutronics configurations or restore serialized neutronics attributes.
+
+        Parameters
+        ----------
+        NEargs : dict, optional
+            Parsed neutronics input used when ``inpdict`` is not supplied.
+        CI : Core
+            Parent core providing common input and geometry.
+        inpdict : dict, optional
+            Serialized attributes used to restore the object instead of building it from input.
+        """
         if inpdict is None:
             self._init(NEargs, CI)
         else:
@@ -83,6 +89,15 @@ class NE:
 
     def _init(self, NEargs, CI):
         # parse inp args
+        """Build neutronics maps, axial configurations and the group-constant library.
+
+        Parameters
+        ----------
+        NEargs : dict
+            Parsed neutronics input used when ``inpdict`` is not supplied.
+        CI : Core
+            Parent core providing common input and geometry.
+        """
         dim = CI.dim
         self.NEtoGE = NEargs['assemblynames']
         # --- ADD OPTIONAL PLOTTING ARGUMENTS
@@ -492,6 +507,13 @@ class NE:
         self.worksheet = NEargs["worksheet"]
 
     def from_dict(self, inpdict):
+        """Restore neutronics attributes and nested objects from a dictionary.
+
+        Parameters
+        ----------
+        inpdict : dict
+            Serialized neutronics attributes.
+        """
         mydicts = ["assemblytypes", "regions", "zcoord", "assemblylabel"]
         for k, v in inpdict.items():
             if k == "AxialConfig":
@@ -505,20 +527,18 @@ class NE:
                     setattr(self, k, v)    
 
     def replaceSA(self, core, repl, time, isfren=False):
-        """
-        Replace full assemblies or axial regions.
+        """Replace full assemblies or axial regions.
 
         Parameters
         ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
         repl : dict
             Dictionary with SA name as key and list of SAs to be replaced as value
+        time : float
+            Configuration time in seconds.
         isfren : bool, optional
             Flag for FRENETIC numeration, by default ``False``.
-
-        Returns
-        -------
-        ``None``
-
         """
         if float(time) in self.config.keys():
             now = float(time)
@@ -564,9 +584,8 @@ class NE:
             self.config[float(time)] = newcore
 
     def replace(self, core, rpl, time, isfren=False, action='repl'):
-        """
-        Replace full assemblies or axial regions.
-        
+        """Replace full assemblies or axial regions.
+
         This method is useful to replace axial regions in 1D or 3D models. Replacements can
         affect disjoint regions, but each replacement object should involve either the
         region subdivision (self.NE.AxialConfig.zcuts) or the xscuts subdivision (the one in 
@@ -577,13 +596,16 @@ class NE:
 
         Parameters
         ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
+        rpl : dict
+            Replacement request describing new region types and target assemblies or axial intervals.
+        time : float
+            Configuration time in seconds.
         isfren : bool, optional
             Flag for FRENETIC numeration, by default ``False``.
-
-        Returns
-        -------
-        ``None``
-
+        action : str, optional
+            Suffix used to name newly created assembly types and regions.
         """
         if core.dim == 2:
             return None
@@ -913,13 +935,20 @@ class NE:
 
 
     def critical(self, core, prt, time):
-        """
-        Enforce criticality, given the static keff of the system
+        """Adjust neutron production to impose criticality using a supplied multiplication factor.
 
         Parameters
         ----------
-        core : _type_
-            _description_
+        core : Core
+            Core object providing geometry and assembly numbering.
+        prt : dict
+            Criticality request containing the static multiplication factor ``keff``; all fissile regions are processed.
+        time : float
+            Configuration time in seconds.
+
+        Notes
+        -----
+        Updates the neutronics material data through ``perturb``.
         """
         if float(time) in self.config.keys():
             now = float(time)
@@ -967,21 +996,26 @@ class NE:
 
     def perturb(self, core, prt, time=0, fixdata=True, isfren=True,
                 action='pert'):
-        """
-
-        Perturb material composition.
+        """Perturb group constants in selected material regions and update configurations.
 
         Parameters
         ----------
-        what : TYPE
-            DESCRIPTION.
-        howmuch : TYPE
-            DESCRIPTION.
+        core : Core
+            Core object providing geometry and assembly numbering.
+        prt : dict or list of dict
+            Requests containing ``what``, ``howmuch``, target ``which`` assemblies and axial ``where`` intervals; 2D requests may omit ``where``.
+        time : float
+            Configuration time in seconds.
+        fixdata : bool, optional
+            Repair consistency of the resulting multi-group constants.
+        isfren : bool, optional
+            Interpret assembly numbers using FRENETIC numbering.
+        action : str, optional
+            Suffix used to name newly created assembly types and regions.
 
-        Returns
-        -------
-        None.
-
+        Notes
+        -----
+        Creates perturbed region and assembly types in place. ``depgro`` selects a departure group for scattering perturbations when included in a request.
         """
         if not isinstance(prt, list):
             prt = [prt]
@@ -1145,20 +1179,20 @@ class NE:
                     self.replace(core, repl, time, isfren=isfren, action=action)
 
     def translate(self, core, transconfig, time, isfren=False, action='trans'):
-        """
-        Replace assemblies with user-defined new or existing type.
+        """Replace assemblies with user-defined new or existing type.
 
         Parameters
         ----------
+        core : Core
+            Core object providing geometry and assembly numbering.
         transconfig : dict
             Dictionary with details on translation transformation
+        time : float
+            Configuration time in seconds.
         isfren : bool, optional
             Flag for FRENETIC numeration, by default ``False``.
-
-        Returns
-        -------
-        ``None``
-
+        action : str, optional
+            Suffix used to name newly created assembly types and regions.
         """
         # check input type
         # check consistency between dz and which
@@ -1344,6 +1378,11 @@ class NE:
     def get_fissile_types(self, t=0):
         """Return fissile assembly types.
 
+        Parameters
+        ----------
+        t : float, optional
+            Configuration time in seconds; defaults to zero.
+
         Returns
         -------
         fissile_types : list
@@ -1367,17 +1406,19 @@ class NE:
         return fissile_types
 
     def get_fissile_SA(self, core, t=0):
-        """Return number of fissile types in a core configuration at time t.
+        """Return assembly numbers containing fissile material at time ``t``.
 
         Parameters
         ----------
-        core : _type_
-            _description_
+        core : Core
+            Core object providing geometry and assembly numbering.
+        t : float, optional
+            Configuration time in seconds; defaults to zero.
 
         Returns
         -------
-        _type_
-            _description_
+        list of int
+            Serpent assembly numbers for all fissile assembly types present at ``t``.
         """
         fissile_types = self.get_fissile_types(t=t)
         fissile_SA = []
@@ -1387,11 +1428,36 @@ class NE:
 
     @property
     def nReg(self):
+        """Return the number of named neutronics material regions.
+
+        Returns
+        -------
+        int
+            Number of entries in ``regions``.
+        """
         return len(self.regions.keys())
 
     @staticmethod
     def multigroup_onto_fewgroup(multig, fewg):
 
+        """Map coarse energy boundaries to their indices in a fine grid.
+
+        Parameters
+        ----------
+        multig : numpy.ndarray
+            Fine-group boundaries in descending energy order.
+        fewg : array_like
+            Coarse-group boundaries; sorted in descending order before matching.
+
+        Returns
+        -------
+        numpy.ndarray
+            Zero-based fine-grid indices for each coarse boundary.
+
+        Notes
+        -----
+        Both grids must share endpoints; coarse boundaries must match fine boundaries within relative tolerance 1e-5. The coarse grid must have fewer groups.
+        """
         if isinstance(fewg, list):
             fewg = np.asarray(fewg)
 
@@ -1423,12 +1489,29 @@ class NE:
         return few_into_multigrp
 
 class NEError(Exception):
+    """Error raised by NE operations."""
     pass
 
 class MGClibrary():
 
+    """Store parameter-dependent multi-group material data and energy grids."""
     def __init__(self, MMGCdata=None, NE_regions=None, core=None, 
                  NE_geom=None, inpdict=None, ):
+        """Read a multi-group library or restore its serialized metadata.
+
+        Parameters
+        ----------
+        MMGCdata : dict, optional
+            Parsed material-library configuration, including energy grid, paths and parameters.
+        NE_regions : iterable of str, optional
+            Material-region names required by the neutronics configuration.
+        core : Core, optional
+            Parent core used to compute homogenisation volumes.
+        NE_geom : NE, optional
+            Neutronics geometry and axial mapping for homogenisation.
+        inpdict : dict, optional
+            Serialized library metadata; the restoration method does not restore material data.
+        """
         if inpdict is None:
             self._init(MMGCdata, NE_regions, core, NE_geom)
         else:
@@ -1436,6 +1519,19 @@ class MGClibrary():
 
     def _init(self, MMGCdata, NE_regions, core, NE_geom):
 
+        """Configure energy grids and read the parameter-dependent material library.
+
+        Parameters
+        ----------
+        MMGCdata : dict
+            Parsed material-library configuration, including energy grid, paths and parameters.
+        NE_regions : iterable of str
+            Material-region names required by the neutronics configuration.
+        core : Core
+            Parent core used to compute homogenisation volumes.
+        NE_geom : NE
+            Neutronics geometry and axial mapping for homogenisation.
+        """
         if "add_missing_MGC" in MMGCdata.keys():
             self.add_missing_MGC = MMGCdata["add_missing_MGC"]
         else:
@@ -1473,6 +1569,18 @@ class MGClibrary():
 
     def get_MGC_path(self, lib_path):
 
+        """Find group-constant files grouped by reader and parameter index.
+
+        Parameters
+        ----------
+        lib_path : dict
+            Reader names mapped to directory lists. ``<parN>`` placeholders identify parameter combination N.
+
+        Returns
+        -------
+        tuple of dict
+            Parameter-indexed file mappings and file mappings without parameter placeholders.
+        """
         pattern = r"<par([0-9][0-9]*)>"
         path_dict_param = {}
         path_dict_no_param = {}
@@ -1512,6 +1620,19 @@ class MGClibrary():
 
     def get_material_data(self, NEdata, core, NE_geom, NE_regions):
 
+        """Read material data and homogenise mixed axial regions in place.
+
+        Parameters
+        ----------
+        NEdata : dict
+            Library settings, parameter combinations and reader-specific paths.
+        core : Core
+            Core object providing geometry and assembly numbering.
+        NE_geom : NE
+            Neutronics geometry containing region definitions and axial homogenisation maps.
+        NE_regions : iterable of str
+            Required material-region names.
+        """
         if "parameters" in NEdata.keys():
             par = NEdata["parameters"]
             self.parameters = Parameters(par["names"], par["units"], par["values"])
@@ -1663,11 +1784,29 @@ class MGClibrary():
 
     @property
     def energy_grid(self):
+        """Return the neutron energy-group boundaries.
+
+        Returns
+        -------
+        numpy.ndarray
+            Group boundaries.
+        """
         return self._energy_grid
 
     @energy_grid.setter
     def energy_grid(self, NEargs):
 
+        """Load neutron group boundaries from input, a file or a bundled group structure.
+
+        Parameters
+        ----------
+        NEargs : dict
+            Contains ``energy_grid`` and/or ``energy_grid_name``. A grid can be a sequence, filename, bundled structure name or group count.
+
+        Notes
+        -----
+        Sets ``energy_grid_name``. Ascending input is sorted in descending energy order.
+        """
         if 'energy_grid_name' in NEargs.keys():
             ename = NEargs['energy_grid_name']
         else:
@@ -1715,20 +1854,48 @@ class MGClibrary():
 
     @property
     def n_groups(self):
+        """Return the number of neutron energy groups.
+
+        Returns
+        -------
+        int
+            Number of energy intervals.
+        """
         return self._n_groups
 
     @n_groups.setter
     def n_groups(self, energy_grid):
+        """Set the group count from the number of energy boundaries.
+
+        Parameters
+        ----------
+        energy_grid : array_like
+            Energy-group boundaries; the count is ``len(energy_grid) - 1``.
+        """
         self._n_groups = len(energy_grid) - 1
 
     @property
     def regions(self):
+        """Return material names for the first parameter combination.
+
+        Returns
+        -------
+        list of str
+            Region names stored in the library.
+        """
         iPar = list( self.data.keys() )[0]
         regions = list( self.data[iPar].keys() )
 
         return regions
 
     def get_PH_energy_grid(self, PHargs):
+        """Set the photon energy grid and associated group count.
+
+        Parameters
+        ----------
+        PHargs : dict
+            Photon ``energy_grid`` sequence, bundled grid name or group count, with optional ``energy_grid_name``.
+        """
         if 'energy_grid_name' in PHargs.keys():
             ename = PHargs['energy_grid_name']
         else:
@@ -1767,17 +1934,14 @@ class MGClibrary():
             self.energygridPH[np.argsort(-self.energygridPH)]
 
     def to_nemtab(self, destination_path=None, name_map=None):
-        """Export MG library to files in the NEMTAB format.
+        """Export the material library to NEMTAB files.
 
-        destination_path : str or Path-like, optional
-            Path to which the NEMTAB files will be saved. If not provided, files will be saved in the current working directory.
+        Parameters
+        ----------
+        destination_path : str or pathlib.Path, optional
+            Directory for NEMTAB files; defaults to the current working directory.
         name_map : dict, optional
-            Dictionary to map region names in the NE object to region names in the NEMTAB files. 
-            If not provided, region names in the NE object will be used as they are in the NEMTAB files.
-
-        Returns
-        -------
-        None
+            Region names mapped to output material names.
         """
         commchar = '*'
         # --- prepare common header for all files
@@ -1975,43 +2139,117 @@ class MGClibrary():
         self.n_groups = self.energy_grid
 
 class MGClibraryError(Exception):
+    """Error raised by MGClibrary operations."""
     pass
 class Parameters():
-    """Define "Parameters" object.
-    """
+    """Store parameter names, units and indexed value combinations."""
     def __init__(self, names=None, values=None, units=None, inpdict=None):
+        """Initialize parameter metadata or restore serialized attributes.
+
+        Parameters
+        ----------
+        names : sequence of str, optional
+            Parameter names.
+        values : sequence of str, optional
+            Passed as units to ``_init`` by the current constructor.
+        units : dict, optional
+            Passed as value combinations to ``_init`` by the current constructor.
+        inpdict : dict, optional
+            Serialized ``_names``, ``_units`` and ``_values`` attributes.
+
+        Notes
+        -----
+        The current constructor forwards ``values`` and ``units`` in reversed order relative to ``_init(names, units, values)``.
+        """
         if inpdict is None:
             self._init(names, values, units)
         else:
             self._from_dict(inpdict)
 
     def _init(self, names, units, values):
+        """Assign parameter names, units and combinations through their setters.
+
+        Parameters
+        ----------
+        names : sequence of str
+            Parameter names.
+        units : sequence of str
+            Parameter units.
+        values : dict
+            Combination identifiers mapped to parameter-value sequences.
+        """
         self.names = names
         self.units = units
         self.values = values
 
     @property
     def names(self):
+        """Return the parameter names.
+
+        Returns
+        -------
+        sequence of str
+            The parameter names.
+        """
         return self._names
 
     @names.setter
     def names(self, names):
+        """Store parameter names.
+
+        Parameters
+        ----------
+        names : sequence of str
+            Parameter names.
+        """
         self._names = names
 
     @property
     def units(self):
+        """Return the parameter units.
+
+        Returns
+        -------
+        sequence of str
+            The parameter units.
+        """
         return self._units
 
     @units.setter
     def units(self, units):
+        """Store parameter units.
+
+        Parameters
+        ----------
+        units : sequence of str
+            Parameter units.
+        """
         self._units = units
 
     @property
     def values(self):
+        """Return the indexed parameter combinations.
+
+        Returns
+        -------
+        dict
+            The indexed parameter combinations.
+        """
         return self._values
 
     @values.setter
     def values(self, inpdict):
+        """Normalize combination keys and store parameter values.
+
+        Parameters
+        ----------
+        inpdict : dict
+            Keys ``parN`` mapped to value sequences; stored keys are integer indices.
+
+        Notes
+        -----
+        The implementation tests string prefixes before checking integer keys; integer keys currently raise ``AttributeError``.
+        """
         self._values = {}
         for k in inpdict.keys():
             if k.startswith("par"):
@@ -2025,14 +2263,35 @@ class Parameters():
 
     @property
     def n_param(self):
+        """Return the number of parameters.
+
+        Returns
+        -------
+        int
+            The number of parameters.
+        """
         return len(self.names)
 
     @property
     def n_combos(self):
+        """Return the number of parameter combinations.
+
+        Returns
+        -------
+        int
+            The number of parameter combinations.
+        """
         return len(self.values.keys())
 
     @property
     def n_values(self):
+        """Return the number of distinct integer-cast values per parameter.
+
+        Returns
+        -------
+        list of int
+            The number of distinct integer-cast values per parameter.
+        """
         mat_val = np.zeros((self.n_combos, self.n_param,), dtype=int)
         for i, v in enumerate(self.values.values()):
             mat_val[i, :] = v
@@ -2059,4 +2318,5 @@ class Parameters():
                 raise ParametersError(f"Unknown attribute {k} in Parameters input dictionary!")
 
 class ParametersError(Exception):
+    """Error raised by Parameters operations."""
     pass

@@ -1,3 +1,5 @@
+"""Mappings between element symbols and atomic numbers."""
+
 def ASZ_periodic_table():
     """
     Define a dictionary with atomic symbol and atomic number.
