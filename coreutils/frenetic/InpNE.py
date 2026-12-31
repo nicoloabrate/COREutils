@@ -54,10 +54,11 @@ def writemacro(core, path, nmix, vel, lambda0, beta0,
 
     nFrenCuts = len(core.NE.AxialConfig.zcuts)-1 if core.dim != 2 else 1
     
-    # PATCH FIXME TODO
+    # Use the same reference state for temperatures and spectra.
     iPar = 0
-    temp = core.NE.MGClibrary.parameters.values
-    (Tf, Tc) = temp[iPar]
+    parameters = core.NE.MGClibrary.parameters
+    Tf = parameters.values[iPar][parameters.names.index('Tf')]
+    Tc = parameters.values[iPar][parameters.names.index('Tc')]
 
     if core.NE.MGClibrary.n_prec is None:
         nPre = core.NE.nPre
@@ -318,14 +319,11 @@ def writeNEdata(core, path, H5fmt, txt, verbose=False, ):
         if 'Tf' in param_names and 'Tc' in param_names:
             idTf = param_names.index('Tf')
             idTc = param_names.index('Tc')
-            temperatures = np.zeros((len(param_value), 2))
-            for i, v in enumerate(param_value.values()):
-                temperatures[i, 0] = v[idTf]
-                temperatures[i, 1] = v[idTc]
+            states = [(iPar, (v[idTf], v[idTc])) for iPar, v in param_value.items()]
         else:
             raise ValueError(f"Cannot write FRENETIC input handling parameters {param_names}! Only Tf and Tc can be parsed.")
 
-    TfTc = [(float(Ttup[0]), float(Ttup[1])) for Ttup in temperatures]
+    temperatures = np.asarray([tup for iPar, tup in states], dtype=float)
     Tf = sorted( list( set(temperatures[:, 0]) ) )
     Tc = sorted( list( set(temperatures[:, 1]) ) )
 
@@ -358,24 +356,16 @@ def writeNEdata(core, path, H5fmt, txt, verbose=False, ):
         else:
             os.mkdir(path.joinpath("NEinputdata"))
 
-    # define tuple of couples of temperatures
-    temperatures = sorted(temperatures, key=lambda t: t[0])
+    # Keep the library ID attached when visiting states in fuel-temperature order.
+    states.sort(key=lambda state: state[1][0])
     regmap = core.NE.regions.reverse()
     NEdata = core.NE.MGClibrary.data
     if H5fmt != 2:
-        # FIXME TODO remove [0] and make it more robust
-        for reg in core.NE.MGClibrary.data[0].keys():
+        where = {tup: (Tf.index(tup[0])+2, Tc.index(tup[1])+1) for iPar, tup in states}
+        for reg in NEdata[states[0][0]].keys():
             ireg = regmap[reg]
             # update region (hexagon) type counter
             for data, dataname in datakeys.items():  # loop over data
-                where = {}
-                # temperature couples loop
-                # FIXME TODO make it consistent with core.NE.MGClibrary.parameters
-                for itup, tup in enumerate(temperatures):
-                    # store value in proper position in temp matrix
-                    row = np.where(frendata[:, 0] == tup[0])
-                    col = np.where(frendata[1, :] == tup[1])
-                    where[tuple(tup)] = (row, col)
                 # -- split homogdata in regions and groups
                 for g in range(core.NE.MGClibrary.n_groups):  # loop over energy groups
                     # check if matrix
@@ -384,45 +374,41 @@ def writeNEdata(core, path, H5fmt, txt, verbose=False, ):
                             # edit name to include info on dep group
                             txtname = f"{dataname}_{ireg}_{gdep+1}_{g+1}"
                             gc = gdep + core.NE.MGClibrary.n_groups * g
-                            for itup, tup in enumerate(temperatures):
+                            for iPar, tup in states:
                                 # select matrix entry
-                                r, c = where[tuple(tup)]
-                                S0 = NEdata[itup][reg].__dict__[data].flatten(order='F')
+                                r, c = where[tup]
+                                S0 = NEdata[iPar][reg].__dict__[data].flatten(order='F')
                                 frendata[r, c] = S0[gc]
-                                # write output if last tuple is reached
-                                if itup == len(temperatures) - 1:
-                                    if txt or H5fmt == 0:
-                                        # write txt file
-                                        mysavetxt(txtname, frendata, path)
-                                    # save in h5 file
-                                    tmp = np.array(frendata, dtype=float)
-                                    fh5.create_dataset(txtname, data=tmp)
+                            if txt or H5fmt == 0:
+                                # write txt file
+                                mysavetxt(txtname, frendata, path)
+                            # save in h5 file
+                            tmp = np.array(frendata, dtype=float)
+                            fh5.create_dataset(txtname, data=tmp)
 
                     else:
                         txtname = f"{dataname}_{ireg}_{g+1}"
-                        for itup, tup in enumerate(temperatures):  # loop over temperatures
+                        for iPar, tup in states:  # loop over temperatures
                             # select matrix entry
-                            r, c = where[tuple(tup)]
+                            r, c = where[tup]
                             if 'fiss_energy' in data:
-                                frendata[r, c] = NEdata[itup][reg].__dict__['Sigma_fiss'][g]*NEdata[itup][reg].__dict__['fiss_energy'][g]*1.60217653e-13                  
+                                frendata[r, c] = NEdata[iPar][reg].__dict__['Sigma_fiss'][g]*NEdata[iPar][reg].__dict__['fiss_energy'][g]*1.60217653e-13
                             else:
-                                frendata[r, c] = NEdata[itup][reg].__dict__[data][g]
-                            # write data if all T tuples have been spanned
-                            if itup == len(temperatures) - 1:
-                                if txt or H5fmt == 0:
-                                    # write txt file
-                                    mysavetxt(txtname, frendata, path)
-                                # save in h5 file
-                                tmp = np.array(frendata, dtype=float)
-                                fh5.create_dataset(txtname, data=tmp)
+                                frendata[r, c] = NEdata[iPar][reg].__dict__[data][g]
+                        if txt or H5fmt == 0:
+                            # write txt file
+                            mysavetxt(txtname, frendata, path)
+                        # save in h5 file
+                        tmp = np.array(frendata, dtype=float)
+                        fh5.create_dataset(txtname, data=tmp)
 
     else:
         # TODO FIXME check order scattering matrix, which should be: 1_1, 1_2, 1_3 with arr<--dep. The
         # numbers indicates row and col, not groups..it should be lower triangular
         # temperature couples loop
-        for itup, tup in enumerate(temperatures):
+        for iPar, tup in states:
             for data, dataname in datakeys.items():  # loop over data
-                for regtype, reg in core.NE.MGClibrary.data[itup].items():
+                for regtype, reg in NEdata[iPar].items():
                     ireg = regmap[regtype]
                     # create temperatures group
                     # temporary patch
@@ -465,7 +451,7 @@ def writeNEdata(core, path, H5fmt, txt, verbose=False, ):
     # MFPmin = {}
     # DFLmax = {}
     # MFPmax = {}
-    # for itup, tup in enumerate(temperatures):
+    # for iPar, tup in states:
     #     for regtype, reg in core.NE.MGClibrary.data[itup].items():
     #         if not hasattr(reg, 'DiffLength'):
     #             if not hasattr(reg, 'Sigma_rem'):

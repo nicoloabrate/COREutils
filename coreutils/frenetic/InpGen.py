@@ -474,20 +474,9 @@ def inpgen(core, jsonpath):
             if par_names != ['Tc', 'Tf'] and par_names != ['Tf', 'Tc']:
                 raise OSError("Cannot build the FRENETIC input for more than 2 parameters!")
 
-            temp = core.NE.MGClibrary.parameters.values
-            # get n_groups
-            unifuel = None
-
-            # reference temperatures defined as minima
-            # FIXME TODO
-            mincouple = temp[0]
-            Tf, Tc = mincouple
-            n_groups = core.NE.MGClibrary.n_groups
-            NPRE = core.NE.MGClibrary.n_prec
-            # --- get kinetic parameters (equal for each material)
-            iCom = list( core.NE.MGClibrary.data.keys() )[0] # get 1st parameter combo as convention
+            # Use parameter 0 for the kinetic data, as in writemacro.
             for iReg in core.NE.regions.keys():
-                mat0 = core.NE.MGClibrary.data[iCom][core.NE.regions[iReg]]
+                mat0 = core.NE.MGClibrary.data[0][core.NE.regions[iReg]]
                 if mat0.isfiss():
                     break
 
